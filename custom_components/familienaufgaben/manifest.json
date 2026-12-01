@@ -1,6 +1,6 @@
 {
   "domain": "familienaufgaben",
-  "name": "Familienaufgaben",
+  "name": "peBs Familienaufgaben",
   "after_dependencies": ["mobile_app", "notify", "person"],
   "codeowners": ["@bryce2071"],
   "config_flow": true,
