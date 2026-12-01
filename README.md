@@ -36,7 +36,7 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
 ## Installation
 
 1. **Einstellungen → Marketplace → Über Link hinzufügen** und
-   `https://github.com/bryce2071/PeBs_ha_familytasks` eintragen, dann **Familienaufgaben**
+   `https://github.com/bryce2071/peBs-ha_familytasks` eintragen, dann **Familienaufgaben**
    installieren.
 2. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Familienaufgaben**.
 3. Fertig: In der Seitenleiste erscheint **Aufgaben**.
