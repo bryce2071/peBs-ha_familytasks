@@ -99,11 +99,11 @@
         },
         "frist_rel": {
           "name": "Spätestens in",
-          "description": "Bei Frist „relativ“, z. B. {\"n\": 2, \"einheit\": \"wochen\"}."
+          "description": "Bei Frist „relativ“: Anzahl (n) und Einheit (einheit), z. B. 2 Wochen."
         },
         "serie": {
           "name": "Wiederholung",
-          "description": "Z. B. {\"einheit\": \"wochen\", \"n\": 1, \"wochentage\": [5], \"basis\": \"plan\"}."
+          "description": "Wiederholung mit Einheit (einheit), Abstand (n), optional Wochentagen (wochentage) und Basis (basis)."
         },
         "status": {
           "name": "Status",
@@ -115,7 +115,7 @@
         },
         "erinnerungen": {
           "name": "Erinnerungen",
-          "description": "Erinnerungen vor dem Termin, z. B. [{\"n\": 1, \"einheit\": \"tage\", \"uhrzeit\": \"18:00\", \"kanaele\": [\"app\", \"whatsapp\"]}]."
+          "description": "Erinnerungen vor dem Termin, je mit Anzahl (n), Einheit (einheit), Uhrzeit (uhrzeit) und Kanälen (kanaele)."
         }
       }
     },

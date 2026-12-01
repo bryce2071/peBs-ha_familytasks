@@ -99,11 +99,11 @@
         },
         "frist_rel": {
           "name": "Due within",
-          "description": "When deadline is \"relativ\", e.g. {\"n\": 2, \"einheit\": \"wochen\"}."
+          "description": "When deadline is \"relativ\": count (n) and unit (einheit), e.g. 2 weeks."
         },
         "serie": {
           "name": "Repeat",
-          "description": "E.g. {\"einheit\": \"wochen\", \"n\": 1, \"wochentage\": [5], \"basis\": \"plan\"}."
+          "description": "Repetition with unit (einheit), interval (n), optional weekdays (wochentage) and basis (basis)."
         },
         "status": {
           "name": "Status",
@@ -115,7 +115,7 @@
         },
         "erinnerungen": {
           "name": "Reminders",
-          "description": "Reminders before the date, e.g. [{\"n\": 1, \"einheit\": \"tage\", \"uhrzeit\": \"18:00\", \"kanaele\": [\"app\", \"whatsapp\"]}]."
+          "description": "Reminders before the date, each with count (n), unit (einheit), time (uhrzeit) and channels (kanaele)."
         }
       }
     },

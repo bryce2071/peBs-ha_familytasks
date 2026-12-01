@@ -57,9 +57,17 @@ speichern:
       selector:
         date:
     frist_rel:
+      example:
+        n: 2
+        einheit: wochen
       selector:
         object:
     serie:
+      example:
+        einheit: wochen
+        n: 1
+        wochentage: [5]
+        basis: plan
       selector:
         object:
     status:
@@ -71,6 +79,11 @@ speichern:
             - arbeit
             - erledigt
     erinnerungen:
+      example:
+        - n: 1
+          einheit: tage
+          uhrzeit: "18:00"
+          kanaele: [app, whatsapp]
       selector:
         object:
     akteur:
