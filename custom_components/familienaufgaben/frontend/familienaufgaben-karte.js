@@ -5,7 +5,7 @@
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
  * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
  */
-const FA_VERSION = "1.6.0";
+const FA_VERSION = "1.7.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -66,12 +66,14 @@ const UI_STANDARD = {
   person: "alle", kategorie: "", tag: "", sort: "faellig", gruppe: "status",
   erledigte: true, ich: "",
 };
-// Standardansicht beim Öffnen: Darstellung, Reihenfolge der Status, zugeklappte Status, nach Termin unterteilte Status
+// Standardansicht beim Öffnen: Darstellung, Reihenfolge der Status, zugeklappte Status, nach Termin unterteilte Status,
+// Tage ohne Aufgaben in der Tagesansicht ausblenden (Standard: aus – sie stehen als Zeile „nichts geplant“ da)
 function ansichtSauber(a) {
   const ids = STATUS.map((s) => s.id);
-  const aus = { kompakt: false, reihenfolge: [...ids], zu: ["erledigt"], termin: ["planung"] };
+  const aus = { kompakt: false, reihenfolge: [...ids], zu: ["erledigt"], termin: ["planung"], leere_tage_ausblenden: false };
   if (!a || typeof a !== "object") return aus;
   aus.kompakt = a.kompakt === true;
+  aus.leere_tage_ausblenden = a.leere_tage_ausblenden === true;
   const r = [];
   for (const s of Array.isArray(a.reihenfolge) ? a.reihenfolge : []) if (ids.includes(s) && !r.includes(s)) r.push(s);
   for (const s of ids) if (!r.includes(s)) r.push(s);
@@ -170,7 +172,7 @@ function fristRelText(r) {
   return `spätestens in ${r.n} ${r.n === 1 ? e[0] : e[2]}`;
 }
 // Unterteilung nach geplantem Termin: die nächsten 14 Tage Tag für Tag (Agenda), danach nach Monat;
-// jedes Fach endet an seinem „bis“-Tag, Tage ohne Aufgaben werden nicht angezeigt
+// jedes Fach endet an seinem „bis“-Tag. Leere Tage nur mit mitLeeren (Zeile „nichts geplant“), leere andere Fächer nie
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const AGENDA_TAGE = 14;
@@ -204,7 +206,7 @@ function terminFaecher(heute) {
     { id: "spaeter", name: "Später", bis: "9999-12-31", icon: "mdi:calendar-clock" },
   ];
 }
-function terminGruppen(liste, heute, praefix) {
+function terminGruppen(liste, heute, praefix, mitLeeren = false) {
   const faecher = [...terminFaecher(heute), { id: "ohne", name: "Ohne Termin", kl: "ohne", icon: "mdi:calendar-blank-outline" }];
   const inhalt = Object.fromEntries(faecher.map((f) => [f.id, []]));
   for (const a of liste) {
@@ -212,8 +214,8 @@ function terminGruppen(liste, heute, praefix) {
     inhalt[f ? f.id : "ohne"].push(a);
   }
   return faecher
-    .filter((f) => inhalt[f.id].length)
-    .map((f) => ({ key: `${praefix}|${f.id}`, name: f.name, zusatz: f.zusatz || "", kl: f.kl || "", icon: f.icon, tag: f.tag || "", aufgaben: inhalt[f.id] }));
+    .filter((f) => inhalt[f.id].length || (mitLeeren && f.tag))
+    .map((f) => ({ key: `${praefix}|${f.id}`, name: f.name, zusatz: f.zusatz || "", kl: f.kl || "", icon: f.icon, tag: f.tag || "", leer: !inhalt[f.id].length, aufgaben: inhalt[f.id] }));
 }
 function erText(r) {
   const n = Number(r.n) || 0;
@@ -497,6 +499,14 @@ const CSS_KARTE = `
   .u-kopf.heute .u-icon, .u-kopf.heute .u-zusatz, .u-kopf.heute .pfeil { color: var(--primary-color); }
   .u-kopf.verpasst { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 11%, transparent); }
   .u-kopf.verpasst .u-icon, .u-kopf.verpasst .pfeil { color: var(--error-color, #db4437); }
+  .u-frei { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 2px 10px; min-height: 26px; border-radius: 9px;
+    font-size: 12.5px; color: var(--secondary-text-color); }
+  .u-frei .u-icon { --mdc-icon-size: 18px; opacity: .5; }
+  .u-frei .u-name { font-weight: 600; }
+  .u-frei .u-nichts { margin-left: auto; font-style: italic; opacity: .8; white-space: nowrap; }
+  .u-frei.heute { color: var(--primary-color); }
+  div.gruppe.unter + .u-frei { margin-top: 10px; }
+  .u-frei + div.gruppe.unter { margin-top: 8px; }
   .gruppe.unter.zu .u-kopf { margin-bottom: 0; }
   div.gruppe.unter > .g-inhalt { padding-left: 18px; }
   .leer { padding: 28px 12px; text-align: center; color: var(--secondary-text-color); font-size: 14px; }
@@ -1165,12 +1175,14 @@ class FamilienaufgabenKarte extends HTMLElement {
     const aus = [];
     const ans = this._ansicht();
     const heute = heuteStr();
+    // freie Tage als Zeile „nichts geplant“ – nicht, wenn ausgeschaltet oder während einer Suche
+    const mitLeeren = !ans.leere_tage_ausblenden && !this._suche.trim();
     for (const s of ans.reihenfolge.map((id) => STATUS_MAP[id])) {
       let a = sortiert.filter((x) => x.status === s.id);
       if (s.id === "erledigt") a = [...a].sort((x, y) => cmpStr(y.erledigt_am || "", x.erledigt_am || ""));
       if (!a.length) continue;
       const g = { key: `status:${s.id}`, name: s.name, farbe: s.farbe, icon: s.icon, aufgaben: a };
-      if (ans.termin.includes(s.id)) g.unter = terminGruppen(a, heute, g.key);
+      if (ans.termin.includes(s.id)) g.unter = terminGruppen(a, heute, g.key, mitLeeren);
       aus.push(g);
     }
     return aus;
@@ -1232,6 +1244,8 @@ class FamilienaufgabenKarte extends HTMLElement {
         const inhalt = g.unter
           ? `<div class="unterliste">${g.unter
               .map((u) => {
+                if (u.leer)
+                  return `<div class="u-frei ${u.kl}"><ha-icon class="u-icon" icon="${u.icon}"></ha-icon><span class="u-name">${esc(u.name)}</span>${u.zusatz ? `<span class="u-zusatz">${esc(u.zusatz)}</span>` : ""}<span class="u-nichts">nichts geplant</span></div>`;
                 const uzu = this._zu.has(u.key) && !(this._fokusId && u.aufgaben.some((a) => a.id === this._fokusId));
                 return `<div class="gruppe unter ${uzu ? "zu" : ""}">
                   <div class="u-kopf ${u.kl}" data-a="gruppe" data-w="${esc(u.key)}"><ha-icon class="u-icon" icon="${u.icon}"></ha-icon><span class="u-name">${esc(u.name)}</span>${u.zusatz ? `<span class="u-zusatz">${esc(u.zusatz)}</span>` : ""}<span class="anz">${u.aufgaben.length}</span><ha-icon class="pfeil" icon="mdi:chevron-down"></ha-icon></div>
@@ -1794,7 +1808,8 @@ class FamilienaufgabenKarte extends HTMLElement {
         if (e.target.checked) l.add(id);
         else l.delete(id);
         av[feld] = STATUS.map((s) => s.id).filter((s) => l.has(s));
-      } else ziel[f] = e.target.checked;
+      } else if (f === "ansicht_leer") this._efAnsicht().leere_tage_ausblenden = e.target.checked;
+      else ziel[f] = e.target.checked;
       if (this._dlg === "einst") this._dlgZeichnen();
       return;
     }
@@ -2615,7 +2630,8 @@ class FamilienaufgabenKarte extends HTMLElement {
         <div class="feldzeile"><span class="fz-l">Darstellung</span>${seg("ans-kompakt", av.kompakt ? "1" : "0", [["0", "Detailliert"], ["1", "Kompakt (1 Zeile)"]])}</div>
         <div class="lab2">Reihenfolge der Status – der erste steht ganz oben (bei „Gruppieren: Status“)</div>
         <div class="stliste">${reihen}</div>
-        <div class="hilfe">Zugeklappte Status zeigen nur die Überschrift mit der Anzahl – antippen klappt sie auf. „Nach Termin unterteilen“ ordnet nach dem geplanten Tag: Verpasst, dann die nächsten 14 Tage einzeln (Heute, Morgen, Übermorgen, Sonntag …), danach Später im Monat, Nächsten Monat, Später, Ohne Termin. Tage ohne Aufgaben werden ausgelassen.</div>
+        <label class="schalter" style="margin-top:10px"><input type="checkbox" data-f="ansicht_leer" ${av.leere_tage_ausblenden ? "checked" : ""}>Tage ohne Aufgaben ausblenden</label>
+        <div class="hilfe">Zugeklappte Status zeigen nur die Überschrift mit der Anzahl – antippen klappt sie auf. „Nach Termin unterteilen“ ordnet nach dem geplanten Tag: Verpasst, dann die nächsten 14 Tage einzeln (Heute, Morgen, Übermorgen, Sonntag …), danach Später im Monat, Nächsten Monat, Später, Ohne Termin. Tage ohne Aufgaben stehen dort als schmale Zeile „nichts geplant“ – mit „Tage ohne Aufgaben ausblenden“ fallen sie weg (beim Suchen immer).</div>
         ${e.ansicht_bereich === "geraet" ? '<div class="hilfe">Gilt nur auf diesem Gerät. Mit „Alle Geräte“ nutzt es wieder die gemeinsame Einstellung.</div>' : ""}
       </div>`;
   }

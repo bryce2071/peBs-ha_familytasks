@@ -633,11 +633,13 @@ def _er_texte(a, jetzt, std_zeit, namen):
 
 def _ansicht_sauber(a):
     """Standardansicht der Liste: kompakt/detailliert, Reihenfolge der Status, standardmäßig zugeklappte Status,
-    Status mit Unterteilung nach geplantem Termin (Heute, Morgen, … Später)."""
-    aus = {"kompakt": False, "reihenfolge": list(_STATUS), "zu": ["erledigt"], "termin": ["planung"]}
+    Status mit Unterteilung nach geplantem Termin (Heute, Morgen, … Später) und ob Tage ohne Aufgaben
+    in dieser Tagesansicht ausgeblendet werden (Standard: nein)."""
+    aus = {"kompakt": False, "reihenfolge": list(_STATUS), "zu": ["erledigt"], "termin": ["planung"], "leere_tage_ausblenden": False}
     if not isinstance(a, dict):
         return aus
     aus["kompakt"] = a.get("kompakt") is True
+    aus["leere_tage_ausblenden"] = a.get("leere_tage_ausblenden") is True
     r = []
     for s in a.get("reihenfolge") or []:
         if s in _STATUS and s not in r:
