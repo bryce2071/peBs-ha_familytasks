@@ -16,7 +16,7 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
 - **Serien:** täglich, alle X Tage, wöchentlich (auch bestimmte Wochentage, alle 2 Wochen …),
   monatlich, jährlich – nach Plan oder ab Erledigung, mit „Termin überspringen“.
 - **Liste** detailliert oder kompakt, gruppiert nach Status, Kategorie oder Person, Status-Gruppen
-  auf Wunsch nach Termin unterteilt (Heute, Morgen, Diese Woche …), mit Filtern, Suche und
+  auf Wunsch nach Termin unterteilt (die nächsten 14 Tage Tag für Tag, danach nach Monat), mit Filtern, Suche und
   Sortierung. Die Standardansicht gilt für alle Geräte oder nur für eines.
 - **Papierkorb** (wiederherstellbar), erledigte Aufgaben werden nach 90 Tagen entfernt
   (einstellbar).

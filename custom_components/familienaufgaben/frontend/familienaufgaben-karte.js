@@ -5,7 +5,7 @@
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
  * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
  */
-const FA_VERSION = "1.5.0";
+const FA_VERSION = "1.6.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -169,22 +169,37 @@ function fristRelText(r) {
   const e = EINHEIT[r.einheit] || EINHEIT.tage;
   return `spätestens in ${r.n} ${r.n === 1 ? e[0] : e[2]}`;
 }
-// Unterteilung nach geplantem Termin: Woche Mo–So, jedes Fach endet an seinem „bis“-Tag
+// Unterteilung nach geplantem Termin: die nächsten 14 Tage Tag für Tag (Agenda), danach nach Monat;
+// jedes Fach endet an seinem „bis“-Tag, Tage ohne Aufgaben werden nicht angezeigt
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const AGENDA_TAGE = 14;
 function terminFaecher(heute) {
   const h = parseDat(heute);
-  const sonntag = plusTage(heute, 6 - ((h.getDay() + 6) % 7));
   const monat = (i) => new Date(h.getFullYear(), h.getMonth() + i, 1);
   const ende = (i) => datStr(new Date(h.getFullYear(), h.getMonth() + i + 1, 0));
-  const tag = (n) => fmtTag(plusTage(heute, n), heute, true);
+  const nah = ["Heute", "Morgen", "Übermorgen"];
+  const tage = [];
+  for (let n = 0; n < AGENDA_TAGE; n++) {
+    const tag = plusTage(heute, n);
+    const d = parseDat(tag);
+    const wt = (d.getDay() + 6) % 7;
+    let datum = `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.`;
+    if (d.getFullYear() !== h.getFullYear()) datum += d.getFullYear();
+    tage.push({
+      id: `tag:${tag}`,
+      tag,
+      name: n < nah.length ? nah[n] : WT_LANG[wt],
+      zusatz: n < nah.length ? `${WT[wt]} ${datum}` : datum,
+      bis: tag,
+      kl: n === 0 ? "heute" : "",
+      icon: n === 0 ? "mdi:calendar-today" : n < nah.length ? "mdi:calendar-arrow-right" : "mdi:calendar",
+    });
+  }
   return [
     { id: "verpasst", name: "Verpasst", bis: plusTage(heute, -1), kl: "verpasst", icon: "mdi:calendar-alert" },
-    { id: "heute", name: "Heute", zusatz: tag(0), bis: heute, kl: "heute", icon: "mdi:calendar-today" },
-    { id: "morgen", name: "Morgen", zusatz: tag(1), bis: plusTage(heute, 1), icon: "mdi:calendar-arrow-right" },
-    { id: "uebermorgen", name: "Übermorgen", zusatz: tag(2), bis: plusTage(heute, 2), icon: "mdi:calendar-arrow-right" },
-    { id: "woche", name: "Diese Woche", bis: sonntag, icon: "mdi:calendar-week" },
-    { id: "naechste_woche", name: "Nächste Woche", bis: plusTage(sonntag, 7), icon: "mdi:calendar-week-begin" },
-    { id: "monat", name: "Diesen Monat", zusatz: MONATE[monat(0).getMonth()], bis: ende(0), icon: "mdi:calendar-month" },
+    ...tage,
+    { id: "monat", name: "Später im Monat", zusatz: MONATE[monat(0).getMonth()], bis: ende(0), icon: "mdi:calendar-month" },
     { id: "naechster_monat", name: "Nächsten Monat", zusatz: MONATE[monat(1).getMonth()], bis: ende(1), icon: "mdi:calendar-month-outline" },
     { id: "spaeter", name: "Später", bis: "9999-12-31", icon: "mdi:calendar-clock" },
   ];
@@ -198,7 +213,7 @@ function terminGruppen(liste, heute, praefix) {
   }
   return faecher
     .filter((f) => inhalt[f.id].length)
-    .map((f) => ({ key: `${praefix}|${f.id}`, name: f.name, zusatz: f.zusatz || "", kl: f.kl || "", icon: f.icon, aufgaben: inhalt[f.id] }));
+    .map((f) => ({ key: `${praefix}|${f.id}`, name: f.name, zusatz: f.zusatz || "", kl: f.kl || "", icon: f.icon, tag: f.tag || "", aufgaben: inhalt[f.id] }));
 }
 function erText(r) {
   const n = Number(r.n) || 0;
@@ -1203,7 +1218,8 @@ class FamilienaufgabenKarte extends HTMLElement {
       return;
     }
     const heute = heuteStr();
-    const eintrag = this._kompakt ? (a) => this._zeileHtml(a, heute) : (a) => this._aufgabeHtml(a, heute);
+    // tag: Datum der Tagesgruppe (Agenda) – dort steht der Tag schon in der Überschrift
+    const eintrag = this._kompakt ? (a, tag) => this._zeileHtml(a, heute, tag) : (a, tag) => this._aufgabeHtml(a, heute, tag);
     const html = this._gruppen(sichtbar)
       .map((g) => {
         const zu = this._zu.has(g.key) && !(this._fokusId && g.aufgaben.some((a) => a.id === this._fokusId));
@@ -1219,20 +1235,23 @@ class FamilienaufgabenKarte extends HTMLElement {
                 const uzu = this._zu.has(u.key) && !(this._fokusId && u.aufgaben.some((a) => a.id === this._fokusId));
                 return `<div class="gruppe unter ${uzu ? "zu" : ""}">
                   <div class="u-kopf ${u.kl}" data-a="gruppe" data-w="${esc(u.key)}"><ha-icon class="u-icon" icon="${u.icon}"></ha-icon><span class="u-name">${esc(u.name)}</span>${u.zusatz ? `<span class="u-zusatz">${esc(u.zusatz)}</span>` : ""}<span class="anz">${u.aufgaben.length}</span><ha-icon class="pfeil" icon="mdi:chevron-down"></ha-icon></div>
-                  <div class="g-inhalt">${u.aufgaben.map(eintrag).join("")}</div></div>`;
+                  <div class="g-inhalt">${u.aufgaben.map((a) => eintrag(a, u.tag)).join("")}</div></div>`;
               })
               .join("")}</div>`
-          : g.aufgaben.map(eintrag).join("");
+          : g.aufgaben.map((a) => eintrag(a)).join("");
         return `<div class="gruppe ${zu ? "zu" : ""}" style="--g:${g.farbe || "var(--primary-color)"}">${kopf}<div class="g-inhalt">${inhalt}</div></div>`;
       })
       .join("");
     el.innerHTML = html;
   }
 
-  _terminChips(a, heute) {
+  _terminChips(a, heute, tag) {
     const c = [];
     const offen = a.status !== "erledigt";
-    if (a.geplant) {
+    if (a.geplant && tag && String(a.geplant).slice(0, 10) === tag) {
+      // Tagesgruppe: der Tag steht in der Überschrift – nur die Uhrzeit
+      if (a.zeit) c.push(`<span class="chip" title="Geplante Uhrzeit"><ha-icon icon="mdi:clock-outline"></ha-icon>${esc(a.zeit)}</span>`);
+    } else if (a.geplant) {
       const d = tageBis(a.geplant, heute);
       const kl = offen && d < 0 ? "verpasst" : "";
       c.push(`<span class="chip ${kl}" title="Geplanter Termin"><ha-icon icon="mdi:calendar"></ha-icon>${esc(fmtTag(a.geplant, heute))}${a.zeit ? ` ${esc(a.zeit)}` : ""}</span>`);
@@ -1250,7 +1269,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     return c.join("");
   }
 
-  _aufgabeHtml(a, heute) {
+  _aufgabeHtml(a, heute, tag) {
     const s = STATUS_MAP[a.status] || STATUS[0];
     const kat = this._kat(a.kategorie);
     const farbe = kat ? kat.farbe : "#8a8a8a";
@@ -1259,7 +1278,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     const meta = [];
     const ers = a.status !== "erledigt" ? a.erinnerungen || [] : [];
     if (this._ui.gruppe !== "status") meta.push(`<span class="spill"><ha-icon icon="${s.icon}"></ha-icon>${s.name}</span>`);
-    meta.push(this._terminChips(a, heute));
+    meta.push(this._terminChips(a, heute, tag));
     const fuer = a.fuer || [];
     const mach = a.macher || [];
     const gleich = fuer.length > 0 && fuer.length === mach.length && fuer.every((x) => mach.includes(x));
@@ -1285,7 +1304,7 @@ class FamilienaufgabenKarte extends HTMLElement {
   }
 
   // Eine Zeile pro Aufgabe: Symbol, Bezeichnung, wichtigstes Datum, Personen
-  _zeileDatum(a, heute) {
+  _zeileDatum(a, heute, tag) {
     if (a.status === "erledigt") {
       const t = a.erledigt_am ? new Date(a.erledigt_am) : null;
       if (!t || isNaN(t)) return null;
@@ -1294,6 +1313,13 @@ class FamilienaufgabenKarte extends HTMLElement {
     const fd = a.frist ? tageBis(a.frist, heute) : null;
     if (fd !== null && fd < 0)
       return { text: `${-fd} ${fd === -1 ? "Tag" : "Tage"} überfällig`, kl: "ueber", titel: `Spätestens bis ${fmtTag(a.frist, heute, true)}` };
+    if (a.geplant && tag && String(a.geplant).slice(0, 10) === tag) {
+      // Tagesgruppe: der Tag steht in der Überschrift – Uhrzeit, sonst die Frist
+      const spaetestens = a.frist ? ` · spätestens ${fmtTag(a.frist, heute, true)}` : "";
+      if (a.zeit) return { text: a.zeit, kl: tageBis(a.geplant, heute) === 0 ? "heute" : "", titel: `Termin ${fmtTag(a.geplant, heute, true)}, ${a.zeit} Uhr${spaetestens}` };
+      if (a.frist) return { text: `bis ${fmtTag(a.frist, heute)}`, kl: fd <= 2 ? "bald" : "", titel: `Termin ${fmtTag(a.geplant, heute, true)}${spaetestens}` };
+      return null;
+    }
     if (a.geplant) {
       const gd = tageBis(a.geplant, heute);
       return {
@@ -1306,7 +1332,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     return null;
   }
 
-  _zeileHtml(a, heute) {
+  _zeileHtml(a, heute, tag) {
     const s = STATUS_MAP[a.status] || STATUS[0];
     const kat = this._kat(a.kategorie);
     const farbe = kat ? kat.farbe : "#8a8a8a";
@@ -1317,7 +1343,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     if (a.serie) zeichen.push(`<ha-icon icon="mdi:repeat" title="${esc(serieText(a.serie))}"></ha-icon>`);
     if (a.notiz) zeichen.push(`<ha-icon icon="mdi:note-text-outline" title="Notiz"></ha-icon>`);
     if (ers.length) zeichen.push(`<ha-icon icon="mdi:bell-outline" title="${esc(`Erinnerung: ${ers.map(erText).join(", ")}`)}"></ha-icon>`);
-    const d = this._zeileDatum(a, heute);
+    const d = this._zeileDatum(a, heute, tag);
     const mach = a.macher || [];
     const leute = mach.length ? mach : a.fuer || [];
     const leuteTitel = `${mach.length ? "Erledigt von" : "Vorgesehen für"}: ${this._pnamen(leute)}`;
@@ -2589,7 +2615,7 @@ class FamilienaufgabenKarte extends HTMLElement {
         <div class="feldzeile"><span class="fz-l">Darstellung</span>${seg("ans-kompakt", av.kompakt ? "1" : "0", [["0", "Detailliert"], ["1", "Kompakt (1 Zeile)"]])}</div>
         <div class="lab2">Reihenfolge der Status – der erste steht ganz oben (bei „Gruppieren: Status“)</div>
         <div class="stliste">${reihen}</div>
-        <div class="hilfe">Zugeklappte Status zeigen nur die Überschrift mit der Anzahl – antippen klappt sie auf. „Nach Termin unterteilen“ ordnet nach dem geplanten Tag: Verpasst, Heute, Morgen, Übermorgen, Diese Woche, Nächste Woche, Diesen Monat, Nächsten Monat, Später, Ohne Termin.</div>
+        <div class="hilfe">Zugeklappte Status zeigen nur die Überschrift mit der Anzahl – antippen klappt sie auf. „Nach Termin unterteilen“ ordnet nach dem geplanten Tag: Verpasst, dann die nächsten 14 Tage einzeln (Heute, Morgen, Übermorgen, Sonntag …), danach Später im Monat, Nächsten Monat, Später, Ohne Termin. Tage ohne Aufgaben werden ausgelassen.</div>
         ${e.ansicht_bereich === "geraet" ? '<div class="hilfe">Gilt nur auf diesem Gerät. Mit „Alle Geräte“ nutzt es wieder die gemeinsame Einstellung.</div>' : ""}
       </div>`;
   }
