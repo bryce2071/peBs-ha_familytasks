@@ -40,6 +40,10 @@ speichern:
           options:
             - erledigt
             - arbeit
+            - termin
+            - zuteilung
+            - aenderung
+            - geloescht
     geplant:
       selector:
         date:

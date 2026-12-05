@@ -22,11 +22,16 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
 - **Papierkorb** (wiederherstellbar), erledigte Aufgaben werden nach 90 Tagen entfernt
   (einstellbar).
 - **Benachrichtigungen** über die Home-Assistant-App: an den Ersteller bei Übernahme, Termin,
-  Statuswechsel, Überspringen und Löschen; an Vorgesehene bei neuen Aufgaben – mit Knopf
-  **Übernehmen** direkt in der Benachrichtigung. Optional eine tägliche Übersicht.
-- **Benachrichtigen bei Ausführung:** je Aufgabe beliebig viele Personen, die eine Nachricht
-  bekommen, wenn die Aufgabe erledigt und/oder begonnen wird – per App, Externe per WhatsApp oder
-  E-Mail (wenn hinterlegt). Wer es selbst erledigt, bekommt keine; der Ersteller nicht doppelt.
+  Frist, Statuswechsel, Überspringen und Löschen; an Vorgesehene bei neuen Aufgaben – mit Knopf
+  **Übernehmen** direkt in der Benachrichtigung; an die Eingeteilten (ohne Eingeteilte: die
+  Vorgesehenen), wenn jemand anderes Termin oder Frist ändert, sie austrägt oder die Aufgabe löscht.
+  Jeder Schalter einzeln abschaltbar, optional eine tägliche Übersicht. Bei einem verschobenen
+  Termin steht der alte mit in der Nachricht („Termin So 13.12. 14:00 Uhr (statt Sa 12.12. 10:00 Uhr)“).
+- **Benachrichtigen (je Aufgabe):** beliebig viele Personen, die eine Nachricht bekommen, wenn die
+  Aufgabe erledigt oder begonnen wird, Termin/Frist sich ändern, jemand sie übernimmt oder abgibt,
+  Details sich ändern oder sie gelöscht wird – frei kombinierbar; per App, Externe per WhatsApp oder
+  E-Mail (wenn hinterlegt). Wer selbst ändert, bekommt keine Nachricht; jede Person höchstens eine
+  pro Änderung. Nach dem Speichern zeigt die Karte, wer Bescheid bekommen hat.
 - **Erinnerungen vor dem Termin** (ohne Termin: vor der Frist), je Aufgabe beliebig viele –
   per App, per WhatsApp (über die Integration
   [WhatsApp Bridge](https://github.com/raulpetruta/ha-wa-bridge), falls installiert) oder per

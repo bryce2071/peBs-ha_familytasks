@@ -6,6 +6,9 @@ die reine Logik liegt unverändert in ``logik.py``.
 Erinnerungen vor dem Termin gehen per App (Companion-App), WhatsApp (Dienst
 ``wa_bridge.send_message``, falls die WhatsApp-Bridge installiert ist) oder E-Mail (ein
 wählbarer ``notify``-Dienst). Fehlt Nummer, Adresse oder Dienst, kommt die Erinnerung per App.
+
+Benachrichtigungen bei Änderungen (wer was bekommt) stellt ``logik._verteilen`` zusammen;
+hier werden sie nur verschickt.
 """
 
 from __future__ import annotations
@@ -236,8 +239,8 @@ class FamilienaufgabenKern:
 
     async def _async_an_person(
         self, person: str, titel: str, text: str, aid: str | None, knoepfe: list | None
-    ) -> None:
-        await self._async_app_senden(person, titel, text, aid, knoepfe)
+    ) -> int:
+        return await self._async_app_senden(person, titel, text, aid, knoepfe)
 
     async def _async_erinnerung_ausliefern(self, aufgabe: dict, r: dict, jetzt: datetime) -> None:
         """Eine fällige Erinnerung an alle Empfänger über die gewählten Wege schicken."""
@@ -324,7 +327,8 @@ class FamilienaufgabenKern:
         await self.async_geaendert()
 
     async def _async_ausfuehrung_senden(self, person: str, meldung: dict) -> str:
-        """„Benachrichtigen bei Ausführung“: per App; ohne Handy (z. B. Externe) per WhatsApp, sonst E-Mail."""
+        """„Benachrichtigen“ der Aufgabe: per App; ohne Handy (z. B. Externe) per WhatsApp, sonst E-Mail.
+        Liefert den Weg („App“, „WhatsApp“, „E-Mail“) oder "", wenn die Person nicht erreichbar war."""
         titel, text, aid = meldung["titel"], meldung["text"], meldung["aufgabe"]
         if person.startswith("person.") and await self._async_app_senden(person, titel, text, aid, None):
             return "App"
@@ -356,29 +360,33 @@ class FamilienaufgabenKern:
         _LOGGER.info("Familienaufgaben: %s ist für „%s“ nicht erreichbar (kein Handy, keine Kontaktdaten)", person, text)
         return ""
 
-    async def _async_senden(self, meldungen: list | None, akteur: str) -> None:
-        einst = self.daten["einstellungen"]
-        # Wer als Ersteller ohnehin über diese Änderung informiert wird, bekommt keine zweite Meldung
-        schon = set()
-        if einst.get("ersteller_melden", True):
-            for meldung in meldungen or []:
-                if meldung["art"] == "ersteller":
-                    schon.update((meldung["aufgabe"], p) for p in meldung["an"])
+    async def _async_senden(self, meldungen: list | None, akteur: str) -> list[str]:
+        """Meldungen verschicken. Wer was bekommt – samt den Schaltern in den Einstellungen – legt die Logik
+        fest (je Person höchstens eine Meldung pro Änderung). Wer selbst handelt, bekommt keine.
+
+        Liefert die Personen, an die eine Nachricht ging (für den Hinweis in der Karte).
+        """
+        erreicht: list[str] = []
         for meldung in meldungen or []:
-            if meldung["art"] == "ersteller" and not einst.get("ersteller_melden", True):
-                continue
-            if meldung["art"] == "zugewiesen" and not einst.get("zugewiesene_melden", True):
-                continue
-            if meldung["art"] == "ausfuehrung":
-                for person in meldung["an"]:
-                    if person and person != akteur and (meldung["aufgabe"], person) not in schon:
-                        await self._async_ausfuehrung_senden(person, meldung)
-                continue
             for person in meldung["an"]:
-                if person and person != akteur and person.startswith("person."):
-                    await self._async_an_person(
-                        person, meldung["titel"], meldung["text"], meldung["aufgabe"], meldung.get("knoepfe")
+                if not person or person == akteur:
+                    continue
+                if meldung.get("weg") == "alle":
+                    ok = bool(await self._async_ausfuehrung_senden(person, meldung))
+                elif person.startswith("person."):
+                    ok = bool(
+                        await self._async_an_person(
+                            person, meldung["titel"], meldung["text"], meldung["aufgabe"], meldung.get("knoepfe")
+                        )
                     )
+                else:
+                    ok = False
+                _LOGGER.debug(
+                    "Familienaufgaben: „%s“ an %s: %s", meldung["titel"], person, "gesendet" if ok else "nicht erreichbar"
+                )
+                if ok and person not in erreicht:
+                    erreicht.append(person)
+        return erreicht
 
     # ------------------------------------------------------------------ Hilfen
 
@@ -423,7 +431,7 @@ class FamilienaufgabenKern:
             return {"ok": False, "fehler": "Diese Aufgabe gibt es nicht mehr."}
         jetzt = dt_util.now()
         neu, folge, meldungen, fehler = L._aktion_anwenden(
-            alt, aktion, params, akteur, jetzt, self.personen_ids(), self.namen()
+            alt, aktion, params, akteur, jetzt, self.personen_ids(), self.namen(), self.daten["einstellungen"]
         )
         if fehler:
             return {"ok": False, "fehler": fehler}
@@ -433,8 +441,8 @@ class FamilienaufgabenKern:
         if folge:
             self._ersetzen(folge)
         ok = await self.async_geaendert()
-        await self._async_senden(meldungen, akteur)
-        aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge}
+        erreicht = await self._async_senden(meldungen, akteur)
+        aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht}
         if not ok:
             aus["warnung"] = WARNUNG_DATEI
         return aus
@@ -532,7 +540,8 @@ class FamilienaufgabenKern:
             if not alt:
                 return {"ok": False, "fehler": "Diese Aufgabe gibt es nicht mehr – vielleicht gerade gelöscht."}
             neu, folge, meldungen, fehler = L._bearbeiten(
-                alt, eingabe, wer, jetzt, self.personen_ids(), self._kat_ids(), self.namen()
+                alt, eingabe, wer, jetzt, self.personen_ids(), self._kat_ids(), self.namen(),
+                self.daten["einstellungen"],
             )
         else:
             folge = None
@@ -544,6 +553,7 @@ class FamilienaufgabenKern:
                 self._kat_ids(),
                 self.namen(),
                 self.daten["einstellungen"].get("erinnerungen_standard"),
+                self.daten["einstellungen"],
             )
         if fehler:
             return {"ok": False, "fehler": fehler}
@@ -554,8 +564,8 @@ class FamilienaufgabenKern:
             self._ersetzen(folge)
         self._externe_merken(neu)
         ok = await self.async_geaendert()
-        await self._async_senden(meldungen, wer)
-        aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge}
+        erreicht = await self._async_senden(meldungen, wer)
+        aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht}
         if not ok:
             aus["warnung"] = WARNUNG_DATEI
         return copy.deepcopy(aus)
@@ -582,8 +592,10 @@ class FamilienaufgabenKern:
         weg["geloescht_von"] = wer
         self.daten["papierkorb"] = ((self.daten.get("papierkorb") or []) + [weg])[-L.PAPIERKORB:]
         ok = await self.async_geaendert()
-        await self._async_senden(L._loesch_meldungen(aufgabe, wer, self.namen()), wer)
-        return {"ok": ok, "id": aufgabe["id"]}
+        erreicht = await self._async_senden(
+            L._loesch_meldungen(aufgabe, wer, self.namen(), self.daten["einstellungen"]), wer
+        )
+        return {"ok": ok, "id": aufgabe["id"], "benachrichtigt": erreicht}
 
     async def _dienst_wiederherstellen(self, daten: dict, context: Context | None) -> dict:
         wer = self.akteur_finden(context, daten.get("akteur"))

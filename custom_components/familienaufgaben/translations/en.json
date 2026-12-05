@@ -74,12 +74,12 @@
           "description": "List of persons doing it."
         },
         "melden_an": {
-          "name": "Notify on execution",
-          "description": "Who gets a message when the task is done or started, e.g. [person.lena, \"Grandma\"]. External people via WhatsApp or e-mail if stored."
+          "name": "Notify",
+          "description": "Who gets a message when something happens to the task (when: see “Notify when”), e.g. [person.lena, \"Grandma\"]. External people via WhatsApp or e-mail if stored."
         },
         "melden_bei": {
           "name": "Notify when",
-          "description": "erledigt (done, default) and/or arbeit (started)."
+          "description": "erledigt (done, default), arbeit (started), termin (date or deadline changed, skipped), zuteilung (taken over/handed back), aenderung (details such as title or note changed), geloescht (deleted) – several allowed, “alle” selects all."
         },
         "geplant": {
           "name": "Planned day",

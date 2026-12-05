@@ -44,10 +44,25 @@ _ER_NAME = {
 ER_MAX = 10
 ER_NACHLAUF_MIN = 30
 
-# Benachrichtigen bei Ausführung: wann (Status) – „arbeit“ = begonnen, „erledigt“ = erledigt
-_MELDEN_BEI = ["arbeit", "erledigt"]
+# Benachrichtigen (je Aufgabe): wann – „arbeit“ = begonnen, „erledigt“ = erledigt (und wieder offen),
+# „termin“ = Termin oder Frist geändert (auch übersprungen), „zuteilung“ = übernommen/abgegeben/eingeteilt,
+# „aenderung“ = Details geändert (Bezeichnung, Notiz, Kategorie, Tags, Wiederholung, Erinnerungen,
+# Vorgesehen für, Status), „geloescht“ = gelöscht
+_MELDEN_BEI = ["arbeit", "erledigt", "termin", "zuteilung", "aenderung", "geloescht"]
 _MELDEN_ALIAS = {"begonnen": "arbeit", "starten": "arbeit", "start": "arbeit", "in_bearbeitung": "arbeit",
-                 "erledigen": "erledigt", "fertig": "erledigt"}
+                 "erledigen": "erledigt", "fertig": "erledigt",
+                 "termine": "termin", "termin_geaendert": "termin", "terminaenderung": "termin", "frist": "termin",
+                 "verschoben": "termin", "uebersprungen": "termin",
+                 "uebernommen": "zuteilung", "abgegeben": "zuteilung", "eingeteilt": "zuteilung", "uebernahme": "zuteilung",
+                 "geaendert": "aenderung", "aenderungen": "aenderung", "details": "aenderung", "sonstiges": "aenderung",
+                 "loeschen": "geloescht", "gelöscht": "geloescht"}
+
+# Welche Teile einer Änderung wer erfährt. Teile haben eine Art (kat): erledigt (auch wieder offen),
+# arbeit (begonnen), zuteilung, termin (Termin, Frist, Überspringen), status (sonstiger Status), aenderung (Details)
+_KATS_ERSTELLER = ("erledigt", "arbeit", "zuteilung", "termin", "status")
+_KATS_BETEILIGTE = ("termin",)
+_KATS_MELDEN = {"arbeit": ("arbeit",), "erledigt": ("erledigt",), "termin": ("termin",),
+                "zuteilung": ("zuteilung",), "aenderung": ("aenderung", "status")}
 
 
 # ---------------------------------------------------------------------------
@@ -56,6 +71,13 @@ _MELDEN_ALIAS = {"begonnen": "arbeit", "starten": "arbeit", "start": "arbeit", "
 
 def _txt(s, n):
     return " ".join(str(s if s is not None else "").split())[:n]
+
+
+def _kurz(s, n):
+    """Text in einer Zeile (Zeilen mit „ / “ getrennt), bei Bedarf mit „…“ gekürzt – für Benachrichtigungen."""
+    zeilen = [" ".join(z.split()) for z in str(s if s is not None else "").splitlines()]
+    s = " / ".join(z for z in zeilen if z)
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
 def _notiz_txt(s, n):
@@ -344,8 +366,11 @@ def _eintrag(jetzt, wer, was):
     return {"z": _iso(jetzt), "wer": wer or "", "was": was}
 
 
-def _meldung(an, art, titel, text, aid, knoepfe):
-    return {"an": list(an), "art": art, "titel": titel, "text": text, "aufgabe": aid, "knoepfe": list(knoepfe or [])}
+def _meldung(an, art, titel, text, aid, knoepfe, weg="app"):
+    """Eine Benachrichtigung. weg „app“: nur Personen mit Home Assistant per App;
+    „alle“: per App, ohne Handy (z. B. Externe) per WhatsApp, sonst E-Mail."""
+    return {"an": list(an), "art": art, "titel": titel, "text": text, "aufgabe": aid,
+            "knoepfe": list(knoepfe or []), "weg": weg}
 
 
 def _wa_nummer(s):
@@ -656,7 +681,8 @@ def _ansicht_sauber(a):
 
 
 def _melden_bei(werte):
-    """Wann die Personen aus „melden_an“ benachrichtigt werden: Teilmenge von arbeit/erledigt (Standard: erledigt)."""
+    """Wann die Personen aus „melden_an“ benachrichtigt werden: Teilmenge von _MELDEN_BEI (Standard: erledigt).
+    „alle“ wählt alles."""
     if isinstance(werte, str):
         werte = werte.split(",")
     if not isinstance(werte, (list, tuple)):
@@ -664,6 +690,8 @@ def _melden_bei(werte):
     gewaehlt = set()
     for w in werte:
         w = str(w or "").strip().lower()
+        if w in ("alle", "alles"):
+            gewaehlt.update(_MELDEN_BEI)
         gewaehlt.add(_MELDEN_ALIAS.get(w, w))
     aus = [s for s in _MELDEN_BEI if s in gewaehlt]
     return aus or ["erledigt"]
@@ -716,6 +744,7 @@ def _normalisieren(d, standard_melden=None):
         "benutzer": e.get("benutzer") if isinstance(e.get("benutzer"), dict) else {},
         "ersteller_melden": e.get("ersteller_melden", True) is not False,
         "zugewiesene_melden": e.get("zugewiesene_melden", True) is not False,
+        "beteiligte_melden": e.get("beteiligte_melden", True) is not False,
         "erinnerung": e.get("erinnerung") is True,
         "erinnerung_zeit": _zeit(e.get("erinnerung_zeit")) or "08:00",
         "erledigte_behalten_tage": int(e.get("erledigte_behalten_tage") or 90),
@@ -842,15 +871,142 @@ def _folge(a, jetzt, akteur):
     return b
 
 
-def _vergleich(alt, a, akteur, jetzt, namen, extra=None, extra_titel=None, still=()):
-    """Unterschied alt → a: Verlaufseinträge anhängen und Meldungen zusammenstellen."""
+def _teil(kat, text, titel=None, rang=9, personen=None, kennung=None, titel_ich=None):
+    """Ein Teil einer Änderungsmeldung.
+
+    kat: Art (siehe _KATS_ERSTELLER) – entscheidet, wer den Teil erfährt.
+    titel/rang: Überschrift der Meldung; es gewinnt der Teil mit dem kleinsten Rang.
+    personen: werden je Empfänger an text gehängt („eingeteilt: dich“ bzw. „… Emma“).
+    kennung: „erledigt“/„angefangen“ für die kurzen Texte „erledigt von …“ / „… hat angefangen“.
+    titel_ich: Überschrift mit Vorrang für Empfänger, die selbst unter personen stehen.
+    """
+    return {"kat": kat, "text": text, "titel": titel, "rang": rang, "personen": personen, "kennung": kennung,
+            "titel_ich": titel_ich}
+
+
+def _teil_text(t, empf, namen):
+    if t.get("personen") is not None:
+        return t["text"] + _pnamen(t["personen"], namen, empf)
+    return t["text"]
+
+
+def _statt_termin(g_alt, z_alt, g_neu, heute):
+    """Zusatz zum neuen Termin, damit man sieht, was vorher galt."""
+    if not g_alt:
+        return ""
+    if g_alt == g_neu:
+        return " (statt " + z_alt + " Uhr)" if z_alt else " (vorher ohne Uhrzeit)"
+    return " (statt " + _tag_txt(g_alt, heute, z_alt) + ")"
+
+
+def _opt(opt):
+    """Schalter für Benachrichtigungen aus den Einstellungen (fehlende gelten als an)."""
+    opt = opt if isinstance(opt, dict) else {}
+    return {k: opt.get(k, True) is not False for k in ("ersteller_melden", "zugewiesene_melden", "beteiligte_melden")}
+
+
+def _nur_personen(liste):
+    return [p for p in liste or [] if str(p).startswith("person.")]
+
+
+def _beteiligte(a):
+    """Wer die Aufgabe macht: die Ausführenden, sonst die Vorgesehenen (wie bei den Erinnerungen) –
+    hier nur Personen mit Home Assistant."""
+    return _nur_personen(a.get("macher")) or _nur_personen(a.get("fuer"))
+
+
+def _melden_kats(a):
+    kats = set()
+    for w in a.get("melden_bei") or ["erledigt"]:
+        kats.update(_KATS_MELDEN.get(w, ()))
+    return kats
+
+
+def _meldungstext(a, wer, auswahl, empf, namen):
+    """Titel und Text einer Änderungsmeldung für eine Person aus den für sie passenden Teilen."""
+    titel = None
+    rang = 99
+    for t in auswahl:
+        if t.get("titel_ich") and empf in (t.get("personen") or []):
+            if rang > 0:
+                titel, rang = t["titel_ich"], 0
+        elif t.get("titel") and t["rang"] < rang:
+            titel, rang = t["titel"], t["rang"]
+    kopf = "„" + a["titel"] + "“ – "
+    haupt = [t for t in auswahl if t.get("titel")]
+    neben = [_teil_text(t, empf, namen) for t in auswahl if not t.get("titel")]
+    if len(haupt) == 1 and haupt[0].get("kennung") == "erledigt":
+        text = kopf + "erledigt von " + wer + "".join(" · " + x for x in neben)
+    elif len(haupt) == 1 and haupt[0].get("kennung") == "angefangen" and not neben:
+        text = kopf + wer + " hat angefangen"
+    else:
+        text = kopf + wer + ": " + " · ".join(_teil_text(t, empf, namen) for t in auswahl)
+    return titel or "Aufgabe geändert", text
+
+
+def _verteilen(a, akteur, wer, teile, zugewiesen, opt, namen, ausgetragen=()):
+    """Wer welche Meldung bekommt – je Person höchstens eine pro Änderung, wer selbst handelt keine.
+
+    - Neu Eingeteilte/Vorgesehene: eigene Meldung (mit Knopf „Übernehmen“), Schalter zugewiesene_melden.
+    - Ersteller: Übernahme, Termin, Frist, Status, Überspringen (Schalter ersteller_melden).
+    - Ausführende (sonst Vorgesehene): Termin- und Friständerungen; wer ausgetragen wurde, erfährt
+      das (Schalter beteiligte_melden; nicht mehr bei erledigten Aufgaben).
+    - „Benachrichtigen“ der Aufgabe: was dort unter „wenn“ gewählt ist – auch Externe.
+    Trifft mehreres auf eine Person zu, stehen alle passenden Teile in einer Meldung.
+    """
+    o = _opt(opt)
+    meldungen = []
+    bedient = {akteur} if akteur else set()
+    if o["zugewiesene_melden"]:
+        for an, titel, text, knoepfe in zugewiesen:
+            an = [p for p in an if p not in bedient]
+            if an:
+                meldungen.append(_meldung(an, "zugewiesen", titel, text, a["id"], knoepfe))
+                bedient.update(an)
+    if not teile:
+        return meldungen
+    kats = {}
+
+    def merken(p, ks):
+        if p and p not in bedient:
+            kats.setdefault(p, set()).update(ks)
+
+    ersteller = a.get("erstellt_von") or ""
+    if o["ersteller_melden"] and ersteller.startswith("person."):
+        merken(ersteller, _KATS_ERSTELLER)
+    if o["beteiligte_melden"] and a.get("status") != "erledigt":
+        for p in _beteiligte(a):
+            merken(p, _KATS_BETEILIGTE)
+        for p in ausgetragen:
+            if str(p).startswith("person."):
+                merken(p, ("zuteilung",))
+    melden = [p for p in a.get("melden_an") or [] if p]
+    m_kats = _melden_kats(a)
+    for p in melden:
+        merken(p, m_kats)
+    for p, ks in kats.items():
+        auswahl = [t for t in teile if t["kat"] in ks]
+        if not auswahl:
+            continue
+        titel, text = _meldungstext(a, wer, auswahl, p, namen)
+        meldungen.append(_meldung([p], "aenderung", titel, text, a["id"], [], "alle" if p in melden else "app"))
+    return meldungen
+
+
+def _vergleich(alt, a, akteur, jetzt, namen, extra=None, still=(), opt=None):
+    """Unterschied alt → a: Verlaufseinträge anhängen und Meldungen zusammenstellen.
+
+    extra: zusätzliche Teile (siehe _teil), z. B. „nächster Termin …“ nach Erledigt einer Serie;
+           sie stehen auch im Verlauf.
+    still: Änderungen ohne eigene Teile („termin“, „status“) – z. B. beim Überspringen, wo extra alles sagt.
+    opt:   Schalter aus den Einstellungen (siehe _opt).
+    """
     heute = jetzt.date()
     wer = _pname(akteur, namen)
     ersteller = a.get("erstellt_von") or ""
     eintraege = []
     teile = []
-    titel = None
-    meldungen = []
+    zugewiesen = []
     v_m = alt.get("macher") or []
     n_m = a.get("macher") or []
     dazu = [p for p in n_m if p not in v_m]
@@ -859,11 +1015,10 @@ def _vergleich(alt, a, akteur, jetzt, namen, extra=None, extra_titel=None, still
     if dazu:
         if dazu == [akteur]:
             eintraege.append(wer + " übernimmt")
-            teile.append("übernommen")
+            teile.append(_teil("zuteilung", "übernommen", "Aufgabe übernommen", 3))
         else:
             eintraege.append("Ausführende: + " + _pnamen(dazu, namen))
-            teile.append("eingeteilt: " + _pnamen(dazu, namen, ersteller))
-        titel = "Aufgabe übernommen"
+            teile.append(_teil("zuteilung", "eingeteilt: ", "Neu eingeteilt", 3, dazu))
         uebernommen = True
         andere = [p for p in dazu if p.startswith("person.") and p != akteur and p != ersteller]
         if andere and a.get("status") != "erledigt":
@@ -871,104 +1026,115 @@ def _vergleich(alt, a, akteur, jetzt, namen, extra=None, extra_titel=None, still
             zus = _zusatz(a, heute)
             if zus:
                 txt += " · " + zus
-            meldungen.append(_meldung(andere, "zugewiesen", "Du bist eingeteilt", txt, a["id"], []))
+            zugewiesen.append((andere, "Du bist eingeteilt", txt, []))
     if weg:
         if weg == [akteur]:
             eintraege.append(wer + " gibt ab")
-            teile.append("abgegeben")
+            teile.append(_teil("zuteilung", "abgegeben", "Aufgabe abgegeben", 3))
         else:
             eintraege.append("Ausführende: − " + _pnamen(weg, namen))
-            teile.append("nicht mehr eingeteilt: " + _pnamen(weg, namen, ersteller))
-        titel = titel or "Aufgabe abgegeben"
+            teile.append(_teil("zuteilung", "nicht mehr eingeteilt: ", "Nicht mehr eingeteilt", 3, weg,
+                               titel_ich="Du bist ausgetragen"))
     v_f = alt.get("fuer") or []
     n_f = a.get("fuer") or []
     if v_f != n_f:
         eintraege.append("Vorgesehen für: " + (_pnamen(n_f, namen) or "niemand"))
+        if n_f:
+            teile.append(_teil("aenderung", "vorgesehen für: ", "Aufgabe geändert", 7, n_f))
+        else:
+            teile.append(_teil("aenderung", "für alle offen", "Aufgabe geändert", 7))
     neu_f = [p for p in n_f if p not in v_f and p.startswith("person.") and p != akteur and p not in n_m]
     if neu_f and a.get("status") != "erledigt":
         txt = wer + ": „" + a["titel"] + "“"
         zus = _zusatz(a, heute)
         if zus:
             txt += " · " + zus
-        meldungen.append(_meldung(neu_f, "zugewiesen", "Neue Aufgabe für dich", txt, a["id"], ["uebernehmen"]))
+        zugewiesen.append((neu_f, "Neue Aufgabe für dich", txt, ["uebernehmen"]))
     termin_neu = (alt.get("geplant"), alt.get("zeit")) != (a.get("geplant"), a.get("zeit"))
     if termin_neu:
         if a.get("geplant"):
             t = _tag_txt(a["geplant"], heute, a.get("zeit"))
             eintraege.append("Termin: " + t)
             if "termin" not in still:
-                teile.append("Termin " + t)
-                titel = titel or ("Termin geändert" if alt.get("geplant") else "Termin geplant")
+                statt = _statt_termin(alt.get("geplant"), alt.get("zeit"), a["geplant"], heute)
+                teile.append(_teil("termin", "Termin " + t + statt,
+                                   "Termin geändert" if alt.get("geplant") else "Termin geplant", 4))
         else:
             eintraege.append("Termin entfernt")
             if "termin" not in still:
-                teile.append("Termin entfernt")
-                titel = titel or "Termin geändert"
+                war = " (war " + _tag_txt(alt["geplant"], heute, alt.get("zeit")) + ")" if alt.get("geplant") else ""
+                teile.append(_teil("termin", "Termin entfernt" + war, "Termin entfernt", 4))
     if alt.get("frist") != a.get("frist"):
         eintraege.append("Spätestens bis: " + (_tag_txt(a["frist"], heute) if a.get("frist") else "keine Frist"))
+        if "termin" not in still:
+            if a.get("frist"):
+                txt = "spätestens bis " + _tag_txt(a["frist"], heute)
+                if alt.get("frist"):
+                    txt += " (statt " + _tag_txt(alt["frist"], heute) + ")"
+            else:
+                txt = "Frist entfernt" + (" (war " + _tag_txt(alt["frist"], heute) + ")" if alt.get("frist") else "")
+            teile.append(_teil("termin", txt, "Frist geändert", 5))
     if alt.get("status") != a.get("status"):
         s = a.get("status")
+        s_alt = alt.get("status")
         eintraege.append("Status: " + _STATUS_NAME.get(s, s))
         if "status" not in still:
             if s == "erledigt":
-                teile.insert(0, "erledigt")
-                titel = "Erledigt ✓"
-            elif s == "arbeit":
-                teile.append("angefangen")
-                titel = titel or "In Bearbeitung"
-            elif not (s == "planung" and alt.get("status") == "neu" and (uebernommen or termin_neu)):
-                teile.append("Status: " + _STATUS_NAME.get(s, s))
-                titel = titel or ("Wieder offen" if alt.get("status") == "erledigt" else "Status geändert")
+                teile.insert(0, _teil("erledigt", "erledigt", "Erledigt ✓", 1, kennung="erledigt"))
+            else:
+                if s_alt == "erledigt":
+                    teile.append(_teil("erledigt", "wieder offen", "Wieder offen", 1))
+                if s == "arbeit":
+                    teile.append(_teil("arbeit", "angefangen", "Begonnen", 2, kennung="angefangen"))
+                elif s_alt != "erledigt" and not (s == "planung" and s_alt == "neu" and (uebernommen or termin_neu)):
+                    teile.append(_teil("status", "Status: " + _STATUS_NAME.get(s, s), "Status geändert", 6))
     for k, n in (("titel", "Bezeichnung"), ("notiz", "Notiz"), ("kategorie", "Kategorie"),
                  ("tags", "Tags"), ("serie", "Wiederholung"), ("erinnerungen", "Erinnerungen")):
-        if alt.get(k) != a.get(k):
-            eintraege.append(n + " geändert")
+        v, w = alt.get(k), a.get(k)
+        if k == "serie":
+            # Der Start der Serie wandert beim Verschieben des Termins mit – das ist keine eigene Änderung
+            v = dict(v, start=None) if v else v
+            w = dict(w, start=None) if w else w
+        if v == w:
+            continue
+        eintraege.append(n + " geändert")
+        if k == "titel":
+            txt = "umbenannt (vorher „" + str(alt.get("titel") or "") + "“)"
+        elif k == "notiz":
+            txt = "Notiz: " + _kurz(a["notiz"], 80) if a.get("notiz") else "Notiz entfernt"
+        elif k == "serie":
+            txt = "Wiederholung: " + _serie_txt(a["serie"]) if a.get("serie") else "keine Wiederholung mehr"
+        else:
+            txt = n + " geändert"
+        teile.append(_teil("aenderung", txt, "Aufgabe geändert", 7))
     v_ma = alt.get("melden_an") or []
     n_ma = a.get("melden_an") or []
     if v_ma != n_ma:
-        eintraege.append("Benachrichtigen bei Ausführung: " + (_pnamen(n_ma, namen) or "niemand"))
+        eintraege.append("Benachrichtigen: " + (_pnamen(n_ma, namen) or "niemand"))
     elif n_ma and (alt.get("melden_bei") or ["erledigt"]) != (a.get("melden_bei") or ["erledigt"]):
-        eintraege.append("Benachrichtigen bei Ausführung geändert")
-    s_neu = a.get("status")
-    if alt.get("status") != s_neu and "status" not in still and s_neu in _MELDEN_BEI and s_neu in (a.get("melden_bei") or []):
-        empf = [p for p in n_ma if p and p != akteur]
-        if empf:
-            if s_neu == "erledigt":
-                titel_m = "Erledigt ✓"
-                txt = "„" + a["titel"] + "“ – erledigt von " + wer
-            else:
-                titel_m = "Begonnen"
-                txt = "„" + a["titel"] + "“ – " + wer + " hat angefangen"
-            if extra:
-                txt += " · " + " · ".join(extra)
-            meldungen.append(_meldung(empf, "ausfuehrung", titel_m, txt, a["id"], []))
-    for x in extra or []:
-        eintraege.append(x)
-        teile.append(x)
-    if extra_titel:
-        titel = extra_titel
+        eintraege.append("Benachrichtigen geändert")
+    for t in extra or []:
+        eintraege.append(t["text"])
+        teile.append(t)
     verlauf = list(a.get("verlauf") or [])
     for t in eintraege:
         verlauf.append(_eintrag(jetzt, akteur, t))
     a["verlauf"] = verlauf[-VERLAUF_MAX:]
-    if teile and titel and ersteller.startswith("person.") and ersteller != akteur:
-        text = "„" + a["titel"] + "“ – " + wer + ": " + " · ".join(teile)
-        meldungen.insert(0, _meldung([ersteller], "ersteller", titel, text, a["id"], []))
-    return meldungen
+    return _verteilen(a, akteur, wer, teile, zugewiesen, opt, namen, weg)
 
 
 def _serie_nach_erledigt(alt, a, jetzt, akteur, heute):
-    """Bei „erledigt“ einer Serie die nächste Aufgabe anlegen. Liefert (folge, extra)."""
+    """Bei „erledigt“ einer Serie die nächste Aufgabe anlegen. Liefert (folge, extra) – extra als Teile."""
     if a["status"] != "erledigt" or alt.get("status") == "erledigt" or not a.get("serie") or a.get("folge_id"):
         return None, []
     folge = _folge(a, jetzt, akteur)
     if not folge:
-        return None, ["Serie beendet"]
+        return None, [_teil("erledigt", "Serie beendet")]
     a["folge_id"] = folge["id"]
-    return folge, ["nächster Termin " + _zusatz(folge, heute)]
+    return folge, [_teil("erledigt", "nächster Termin " + _zusatz(folge, heute))]
 
 
-def _erstellen(e, akteur, jetzt, gueltig, kat_ids, namen, std_er=None):
+def _erstellen(e, akteur, jetzt, gueltig, kat_ids, namen, std_er=None, opt=None):
     f, fehler = _eingabe(e, gueltig, kat_ids)
     if fehler:
         return None, [], fehler
@@ -1001,7 +1167,7 @@ def _erstellen(e, akteur, jetzt, gueltig, kat_ids, namen, std_er=None):
     _erledigt_felder(None, a, akteur, jetzt)
     a["verlauf"] = [_eintrag(jetzt, akteur, "erstellt")]
     meldungen = []
-    if a["status"] != "erledigt":
+    if a["status"] != "erledigt" and _opt(opt)["zugewiesene_melden"]:
         zus = _zusatz(a, heute)
         wer = _pname(akteur, namen)
         m_an = [p for p in a["macher"] if p.startswith("person.") and p != akteur]
@@ -1015,7 +1181,7 @@ def _erstellen(e, akteur, jetzt, gueltig, kat_ids, namen, std_er=None):
     return a, meldungen, None
 
 
-def _bearbeiten(alt, e, akteur, jetzt, gueltig, kat_ids, namen):
+def _bearbeiten(alt, e, akteur, jetzt, gueltig, kat_ids, namen, opt=None):
     f, fehler = _eingabe(e, gueltig, kat_ids)
     if fehler:
         return None, None, [], fehler
@@ -1062,17 +1228,15 @@ def _bearbeiten(alt, e, akteur, jetzt, gueltig, kat_ids, namen):
     folge, extra = _serie_nach_erledigt(alt, a, jetzt, akteur, heute)
     a["geaendert"] = _iso(jetzt)
     a["geaendert_von"] = akteur or ""
-    meldungen = _vergleich(alt, a, akteur, jetzt, namen, extra)
+    meldungen = _vergleich(alt, a, akteur, jetzt, namen, extra, opt=opt)
     return a, folge, meldungen, None
 
 
-def _aktion_anwenden(alt, aktion, p, akteur, jetzt, gueltig, namen):
+def _aktion_anwenden(alt, aktion, p, akteur, jetzt, gueltig, namen, opt=None):
     heute = jetzt.date()
     a = copy.deepcopy(alt)
-    wer = _pname(akteur, namen)
     ist_person = bool(akteur) and akteur.startswith("person.")
     extra = []
-    extra_titel = None
     still = ()
     if aktion == "uebernehmen":
         if not ist_person:
@@ -1123,8 +1287,8 @@ def _aktion_anwenden(alt, aktion, p, akteur, jetzt, gueltig, namen):
         n = _folge_datum(a["serie"], ref, heute, True)
         if not n:
             a["status"] = "erledigt"
-            extra = ["letzten Termin " + _tag_txt(ref, heute) + " übersprungen – Serie beendet"]
-            extra_titel = "Serie beendet"
+            extra = [_teil("termin", "letzten Termin " + _tag_txt(ref, heute) + " übersprungen – Serie beendet",
+                           "Serie beendet", 1)]
             still = ("status",)
         else:
             if alt_g:
@@ -1137,27 +1301,45 @@ def _aktion_anwenden(alt, aktion, p, akteur, jetzt, gueltig, namen):
                 a["geplant"] = _dat_str(n)
             if a["status"] == "arbeit":
                 a["status"] = "planung" if a["macher"] else "neu"
-            extra = ["Termin " + _tag_txt(ref, heute) + " übersprungen · nächster Termin " + _zusatz(a, heute)]
-            extra_titel = "Termin übersprungen"
+            extra = [_teil("termin", "Termin " + _tag_txt(ref, heute) + " übersprungen · nächster Termin "
+                           + _zusatz(a, heute), "Termin übersprungen", 1)]
             still = ("termin", "status")
     else:
         return None, None, [], "Unbekannte Aktion „" + str(aktion) + "“."
     _erledigt_felder(alt, a, akteur, jetzt)
     folge, extra2 = _serie_nach_erledigt(alt, a, jetzt, akteur, heute)
+    if aktion == "ueberspringen" and not folge:
+        extra2 = []  # „Serie beendet“ steht schon im Teil zum Überspringen
     a["geaendert"] = _iso(jetzt)
     a["geaendert_von"] = akteur or ""
-    meldungen = _vergleich(alt, a, akteur, jetzt, namen, extra + extra2, extra_titel, still)
+    meldungen = _vergleich(alt, a, akteur, jetzt, namen, extra + extra2, still, opt)
     return a, folge, meldungen, None
 
 
-def _loesch_meldungen(a, akteur, namen):
-    ersteller = a.get("erstellt_von") or ""
-    if not ersteller.startswith("person.") or ersteller == akteur:
-        return []
+def _loesch_meldungen(a, akteur, namen, opt=None):
+    """Meldungen zum Löschen: an den Ersteller; bei offenen Aufgaben auch an die Ausführenden
+    (sonst Vorgesehenen) und an alle, die unter „Benachrichtigen“ „gelöscht“ gewählt haben."""
+    o = _opt(opt)
     txt = _pname(akteur, namen) + " hat „" + a["titel"] + "“ gelöscht"
     if a.get("serie") and a.get("status") != "erledigt":
         txt += " (Serie beendet)"
-    return [_meldung([ersteller], "ersteller", "Aufgabe gelöscht", txt, a["id"], [])]
+    an = {}
+    ersteller = a.get("erstellt_von") or ""
+    if o["ersteller_melden"] and ersteller.startswith("person."):
+        an[ersteller] = "app"
+    if a.get("status") != "erledigt":
+        if o["beteiligte_melden"]:
+            for p in _beteiligte(a):
+                an.setdefault(p, "app")
+        if "geloescht" in (a.get("melden_bei") or []):
+            for p in a.get("melden_an") or []:
+                if p:
+                    an[p] = "alle"
+    return [
+        _meldung([p], "geloescht", "Aufgabe gelöscht", txt, a["id"], [], weg)
+        for p, weg in an.items()
+        if p != akteur
+    ]
 
 
 def _einst_sauber(neu, alt, gueltig, namen=None):
@@ -1208,7 +1390,7 @@ def _einst_sauber(neu, alt, gueltig, namen=None):
                     ok.append(d)
             b[p] = ok
         e["benachrichtigung"] = b
-    for k in ("ersteller_melden", "zugewiesene_melden", "erinnerung"):
+    for k in ("ersteller_melden", "zugewiesene_melden", "beteiligte_melden", "erinnerung"):
         if k in neu:
             e[k] = bool(neu[k])
     if "erinnerung_zeit" in neu:

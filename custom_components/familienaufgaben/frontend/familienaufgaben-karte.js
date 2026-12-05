@@ -5,7 +5,7 @@
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
  * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
  */
-const FA_VERSION = "1.7.0";
+const FA_VERSION = "1.8.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -51,6 +51,19 @@ const ER_KANAL = [
 ];
 const ER_KANAL_MAP = Object.fromEntries(ER_KANAL.map((k) => [k.id, k]));
 const ER_VORLAGEN = [[15, "minuten"], [1, "stunden"], [1, "tage"], [1, "wochen"]];
+// „Benachrichtigen … wenn“: Anlässe je Aufgabe (Reihenfolge = Anzeige)
+const MELDEN_BEI = [
+  ["erledigt", "erledigt"],
+  ["arbeit", "begonnen"],
+  ["termin", "Termin/Frist geändert"],
+  ["zuteilung", "übernommen/abgegeben"],
+  ["aenderung", "Details geändert"],
+  ["geloescht", "gelöscht"],
+];
+function meldenWannText(bei) {
+  const n = MELDEN_BEI.filter(([w]) => (bei && bei.length ? bei : ["erledigt"]).includes(w)).map(([, t]) => t);
+  return n.length > 1 ? `wenn ${n.slice(0, -1).join(", ")} oder ${n[n.length - 1]}` : `wenn ${n[0] || "erledigt"}`;
+}
 // notify-Dienste, die keine E-Mail verschicken
 const ER_KEIN_MAIL = ["notify", "send_message", "persistent_notification", "whatsapp"];
 const ICONS = [
@@ -548,7 +561,7 @@ const CSS_KARTE = `
   .zeilen .l { color: var(--secondary-text-color); font-size: 12.5px; }
   .zeilen .w { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
   .pers { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
-  .mb-wann { font-size: 12.5px; color: var(--secondary-text-color); margin-left: 2px; white-space: nowrap; }
+  .mb-wann { font-size: 12.5px; color: var(--secondary-text-color); margin-left: 2px; }
   .a-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .verlauf { margin-top: 10px; font-size: 12.5px; color: var(--secondary-text-color); }
   .verlauf summary { cursor: pointer; }
@@ -1393,9 +1406,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     if (a.serie) z("Wiederholung", esc(serieText(a.serie) + (a.serie.ende ? `, bis ${fmtTag(a.serie.ende, heute, true)}` : "")));
     if ((a.erinnerungen || []).length) z("Erinnerungen", this._erDetailsHtml(a, heute));
     if ((a.melden_an || []).length) {
-      const bei = a.melden_bei && a.melden_bei.length ? a.melden_bei : ["erledigt"];
-      const wann = bei.includes("arbeit") && bei.includes("erledigt") ? "wenn begonnen und wenn erledigt" : bei.includes("arbeit") ? "wenn begonnen" : "wenn erledigt";
-      z("Benachrichtigen", `${this._personenHtml(a.melden_an, "")}<span class="mb-wann">${wann}</span>`);
+      z("Benachrichtigen", `${this._personenHtml(a.melden_an, "")}<span class="mb-wann">${esc(meldenWannText(a.melden_bei))}</span>`);
     }
     z("Kategorie", kat ? `<span class="chip"><ha-icon icon="${esc(kat.icon)}" style="color:${esc(kat.farbe)}"></ha-icon>${esc(kat.name)}</span>` : "–");
     z("Status", `<span class="spill" style="--s:${STATUS_MAP[a.status].farbe}">${STATUS_MAP[a.status].name}</span>`);
@@ -1591,18 +1602,21 @@ class FamilienaufgabenKarte extends HTMLElement {
       }
       this._zeichnen();
       const heute = heuteStr();
+      const an = this._anText(r);
       if (aktion === "uebernehmen") {
-        if (!r.aufgabe.geplant) this._toast("Übernommen.", "Termin planen", () => this._planOeffnen(this._finde(id)));
-        else this._toast("Übernommen.");
+        if (!r.aufgabe.geplant) this._toast(`Übernommen.${an}`, "Termin planen", () => this._planOeffnen(this._finde(id)));
+        else this._toast(`Übernommen.${an}`);
       } else if (aktion === "erledigen") {
         const t = r.folge ? `Erledigt ✓ – nächster Termin ${fmtTag(r.folge.geplant || r.folge.frist, heute)}` : "Erledigt ✓";
-        this._toast(t, "Rückgängig", () => this._aktion(id, "wieder_oeffnen"));
+        this._toast(`${t}${an}`, "Rückgängig", () => this._aktion(id, "wieder_oeffnen"));
       } else if (aktion === "ueberspringen") {
-        this._toast(`Übersprungen – nächster Termin ${fmtTag(r.aufgabe.geplant || r.aufgabe.frist, heute)}`);
+        this._toast(`Übersprungen – nächster Termin ${fmtTag(r.aufgabe.geplant || r.aufgabe.frist, heute)}${an}`);
       } else if (aktion === "abgeben") {
-        this._toast("Abgegeben.");
+        this._toast(`Abgegeben.${an}`);
       } else if (aktion === "starten") {
-        this._toast("Los geht's – Status „In Bearbeitung“.");
+        this._toast(`Los geht's – Status „In Bearbeitung“.${an}`);
+      } else if (aktion === "wieder_oeffnen" && an) {
+        this._toast(`Wieder offen.${an}`);
       }
       if (r.warnung) this._toast(r.warnung);
       return r;
@@ -1661,6 +1675,12 @@ class FamilienaufgabenKarte extends HTMLElement {
       document.body.appendChild(this._host);
     }
     return this._host.shadowRoot;
+  }
+
+  // „ · Nachricht an Corinna, Oma“ – wem die Integration bei dieser Änderung Bescheid gegeben hat
+  _anText(r) {
+    const an = (r && Array.isArray(r.benachrichtigt) ? r.benachrichtigt : []).filter(Boolean);
+    return an.length ? ` · Nachricht an ${this._pnamen(an)}` : "";
   }
 
   _toast(text, knopf, fn) {
@@ -2015,12 +2035,12 @@ class FamilienaufgabenKarte extends HTMLElement {
         ${this._erEditorHtml(f.erinnerungen, "er", true)}
         <div class="er-info">${this._erInfoHtml()}</div>
       </div>
-      <div class="feld"><div class="lab">Benachrichtigen bei Ausführung <span class="opt">(mehrere möglich)</span></div>
+      <div class="feld"><div class="lab">Benachrichtigen <span class="opt">(mehrere möglich)</span></div>
         ${this._pickerHtml("melden_an")}
-        ${f.melden_an.length ? `<div class="reihe" style="margin-top:8px">wenn <div class="seg">${[["erledigt", "erledigt"], ["arbeit", "begonnen"]]
+        ${f.melden_an.length ? `<div class="reihe" style="margin-top:8px">wenn <div class="seg">${MELDEN_BEI
           .map(([w, n]) => `<button type="button" class="${f.melden_bei.includes(w) ? "an" : ""}" data-d="melden-bei" data-w="${w}" aria-pressed="${f.melden_bei.includes(w)}">${n}</button>`)
           .join("")}</div></div>
-        <div class="hilfe">Bekommt eine Nachricht aufs Handy (Externe per WhatsApp oder E-Mail, wenn in den Einstellungen hinterlegt). Wer die Aufgabe selbst erledigt oder beginnt, bekommt keine.</div>` : ""}
+        <div class="hilfe">Bekommt eine Nachricht aufs Handy (Externe per WhatsApp oder E-Mail, wenn in den Einstellungen hinterlegt) – nur bei Änderungen durch andere. Termin/Frist umfasst auch das Überspringen, Details sind Bezeichnung, Notiz, Kategorie, Tags, Wiederholung, Erinnerungen, „Vorgesehen für“ und Status.</div>` : ""}
       </div>
       <div class="feld"><div class="lab">Wiederholen</div>
         <div class="seg">${[["nie", "Nie"], ["tage", "Täglich"], ["wochen", "Wöchentlich"], ["monate", "Monatlich"], ["jahre", "Jährlich"]]
@@ -2199,7 +2219,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       this._dlgSchliessen();
       if (!f.id) this._auf.delete(r.aufgabe.id);
       this._zeichnen();
-      this._toast(f.id ? "Gespeichert." : "Aufgabe angelegt.");
+      this._toast(`${f.id ? "Gespeichert." : "Aufgabe angelegt."}${this._anText(r)}`);
       if (r.warnung) this._toast(r.warnung);
     } catch (e) {
       if (knopf) knopf.disabled = false;
@@ -2469,7 +2489,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       const r = await this._aktion(p.id, "planen", { geplant: p.geplant || "", zeit: p.geplant ? p.zeit || "" : "", macher: p.macher });
       if (r) {
         this._dlgSchliessen();
-        this._toast(p.geplant ? `Termin: ${fmtTag(p.geplant, heuteStr())}${p.geplant && p.zeit ? ` ${p.zeit}` : ""}` : "Termin entfernt.");
+        this._toast(`${p.geplant ? `Termin: ${fmtTag(p.geplant, heuteStr())}${p.geplant && p.zeit ? ` ${p.zeit}` : ""}` : "Termin entfernt."}${this._anText(r)}`);
       } else el.disabled = false;
     }
   }
@@ -2504,7 +2524,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       }
       if (this._daten) this._daten.aufgaben = this._daten.aufgaben.filter((x) => x.id !== a.id);
       this._zeichnen();
-      this._toast(`„${a.titel}“ gelöscht.`, "Rückgängig", () => this._wiederherstellen(a.id));
+      this._toast(`„${a.titel}“ gelöscht.${this._anText(r)}`, "Rückgängig", () => this._wiederherstellen(a.id));
     } catch (e) {
       el.disabled = false;
       this._fehlerZeigen(`Fehler: ${(e && (e.message || e.code)) || e}`);
@@ -2580,6 +2600,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       benachrichtigung: e.benachrichtigung || {},
       ersteller_melden: e.ersteller_melden !== false,
       zugewiesene_melden: e.zugewiesene_melden !== false,
+      beteiligte_melden: e.beteiligte_melden !== false,
       erinnerung: !!e.erinnerung,
       erinnerung_zeit: e.erinnerung_zeit || "08:00",
       erledigte_behalten_tage: e.erledigte_behalten_tage || 90,
@@ -2690,8 +2711,10 @@ class FamilienaufgabenKarte extends HTMLElement {
       </div>
       ${this._ansichtEinstHtml()}
       <div class="abschnitt"><h3>Benachrichtigungen</h3>
-        <label class="schalter"><input type="checkbox" data-f="ersteller_melden" ${e.ersteller_melden ? "checked" : ""}>Ersteller bei Übernahme, Termin, Status, Überspringen und Löschen</label>
+        <label class="schalter"><input type="checkbox" data-f="ersteller_melden" ${e.ersteller_melden ? "checked" : ""}>Ersteller bei Übernahme, Termin, Frist, Status, Überspringen und Löschen</label>
         <label class="schalter"><input type="checkbox" data-f="zugewiesene_melden" ${e.zugewiesene_melden ? "checked" : ""}>Vorgesehene und Eingeteilte bei neuen Aufgaben (mit Knopf „Übernehmen“)</label>
+        <label class="schalter"><input type="checkbox" data-f="beteiligte_melden" ${e.beteiligte_melden ? "checked" : ""}>Eingeteilte bei Termin- und Friständerung, Austragen und Löschen</label>
+        <div class="hilfe" style="margin:0 0 6px 26px">Ohne Eingeteilte die Vorgesehenen. Immer nur bei Änderungen durch andere – wer selbst ändert, bekommt keine Nachricht. Wer sonst noch Bescheid bekommt, legst du je Aufgabe unter „Benachrichtigen“ fest.</div>
         <label class="schalter"><input type="checkbox" data-f="erinnerung" ${e.erinnerung ? "checked" : ""}>Tägliche Erinnerung an heutige und überfällige Aufgaben</label>
         ${e.erinnerung ? `<div class="reihe" style="margin-left:26px">um <input type="time" data-f="erinnerung_zeit" value="${esc(e.erinnerung_zeit)}"> Uhr</div>` : ""}
         <h4>Erinnerungen vor dem Termin</h4>
@@ -2822,6 +2845,7 @@ class FamilienaufgabenKarte extends HTMLElement {
               benachrichtigung: e.benachrichtigung,
               ersteller_melden: e.ersteller_melden,
               zugewiesene_melden: e.zugewiesene_melden,
+              beteiligte_melden: e.beteiligte_melden,
               erinnerung: e.erinnerung,
               erinnerung_zeit: e.erinnerung_zeit,
               erledigte_behalten_tage: parseInt(e.erledigte_behalten_tage, 10) || 90,

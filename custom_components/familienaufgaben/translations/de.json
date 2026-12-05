@@ -74,12 +74,12 @@
           "description": "Liste der Personen, die es erledigen."
         },
         "melden_an": {
-          "name": "Benachrichtigen bei Ausführung",
-          "description": "Wer eine Nachricht bekommt, wenn die Aufgabe erledigt bzw. begonnen wird, z. B. [person.lena, \"Oma\"]. Externe per WhatsApp oder E-Mail, wenn hinterlegt."
+          "name": "Benachrichtigen",
+          "description": "Wer eine Nachricht bekommt, wenn sich an der Aufgabe etwas tut (wann: siehe „Benachrichtigen wann“), z. B. [person.lena, \"Oma\"]. Externe per WhatsApp oder E-Mail, wenn hinterlegt."
         },
         "melden_bei": {
           "name": "Benachrichtigen wann",
-          "description": "erledigt (Standard) und/oder arbeit (= begonnen)."
+          "description": "erledigt (Standard), arbeit (= begonnen), termin (Termin oder Frist geändert, übersprungen), zuteilung (übernommen/abgegeben), aenderung (Details wie Bezeichnung oder Notiz geändert), geloescht (gelöscht) – mehrere möglich, „alle“ wählt alles."
         },
         "geplant": {
           "name": "Geplanter Tag",
