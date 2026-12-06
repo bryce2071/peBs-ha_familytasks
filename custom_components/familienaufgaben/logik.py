@@ -876,7 +876,7 @@ def _teil(kat, text, titel=None, rang=9, personen=None, kennung=None, titel_ich=
 
     kat: Art (siehe _KATS_ERSTELLER) – entscheidet, wer den Teil erfährt.
     titel/rang: Überschrift der Meldung; es gewinnt der Teil mit dem kleinsten Rang.
-    personen: werden je Empfänger an text gehängt („eingeteilt: dich“ bzw. „… Emma“).
+    personen: werden je Empfänger an text gehängt („eingeteilt: dich“ bzw. „… Emily“).
     kennung: „erledigt“/„angefangen“ für die kurzen Texte „erledigt von …“ / „… hat angefangen“.
     titel_ich: Überschrift mit Vorrang für Empfänger, die selbst unter personen stehen.
     """

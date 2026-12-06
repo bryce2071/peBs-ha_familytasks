@@ -5,7 +5,7 @@
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
  * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
  */
-const FA_VERSION = "1.8.0";
+const FA_VERSION = "1.8.1";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -1677,7 +1677,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     return this._host.shadowRoot;
   }
 
-  // „ · Nachricht an Corinna, Oma“ – wem die Integration bei dieser Änderung Bescheid gegeben hat
+  // „ · Nachricht an Cora, Oma“ – wem die Integration bei dieser Änderung Bescheid gegeben hat
   _anText(r) {
     const an = (r && Array.isArray(r.benachrichtigt) ? r.benachrichtigt : []).filter(Boolean);
     return an.length ? ` · Nachricht an ${this._pnamen(an)}` : "";
