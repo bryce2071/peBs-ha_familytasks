@@ -5,7 +5,7 @@
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
  * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
  */
-const FA_VERSION = "1.8.1";
+const FA_VERSION = "1.9.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -426,6 +426,16 @@ const CSS_KARTE = `
   .zahl.rot { background: color-mix(in srgb, var(--error-color, #db4437) 15%, transparent); color: var(--error-color, #db4437); }
   .zahl.rot b { color: inherit; }
   .werkzeug { padding: 6px 12px 4px; display: flex; flex-direction: column; gap: 8px; }
+  .hilfen { padding: 4px 12px 0; display: flex; flex-direction: column; gap: 6px; }
+  details.pebs-hilfe { border: 1px dashed var(--divider-color); border-radius: 10px; padding: 6px 10px; }
+  details.pebs-hilfe > summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; color: var(--primary-color); font-size: 13px; font-weight: 500; }
+  details.pebs-hilfe > summary::-webkit-details-marker { display: none; }
+  details.pebs-hilfe > summary ha-icon { --mdc-icon-size: 18px; flex: none; }
+  details.pebs-hilfe .pebs-hilfe-pfeil { margin-left: auto; transition: transform .2s; }
+  details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform: rotate(180deg); }
+  .pebs-hilfe-text { font-size: 13px; line-height: 1.45; padding-top: 6px; color: var(--primary-text-color); }
+  .pebs-hilfe-text ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+  .pebs-hilfe-text p { margin: 6px 0 0; } .pebs-hilfe-text b { font-weight: 600; }
   .suchzeile { display: flex; gap: 8px; align-items: center; }
   .suche { flex: 1; display: flex; align-items: center; gap: 6px; height: 36px; border-radius: 18px; padding: 0 12px;
     background: var(--secondary-background-color); min-width: 0; }
@@ -942,6 +952,7 @@ class FamilienaufgabenKarte extends HTMLElement {
           </div>
           <div class="zahlen"></div>
         </div>
+        <div class="hilfen"></div>
         <div class="werkzeug">
           <div class="suchzeile">
             <div class="suche"><ha-icon icon="mdi:magnify"></ha-icon><input type="search" placeholder="Suchen …" aria-label="Suchen"></div>
@@ -1009,7 +1020,49 @@ class FamilienaufgabenKarte extends HTMLElement {
     this._zeichneChips();
     this._zeichneHinweis();
     this._zeichneListe();
+    r.querySelector(".hilfen").innerHTML = this._hilfeAllgemein() + this._hilfeListe();
     r.querySelector(".fuss").textContent = `Familienaufgaben ${FA_VERSION}`;
+  }
+
+  // ---------------------------------------------------------------- Erklärungen
+  /* Zugeklappte Erklärung; ob offen oder zu, bleibt beim Neuzeichnen erhalten. Leere Punkte (false, "") fallen weg. */
+  _hilfe(key, titel, punkte, nachsatz = "") {
+    if (!this._hilfeOffen) {
+      this._hilfeOffen = new Set();
+      const wurzel = this.shadowRoot || this;
+      // Der Klick merkt den neuen Zustand sofort (falls gleich neu gezeichnet wird), „toggle“ gleicht danach ab.
+      wurzel.addEventListener("click", (ev) => {
+        const d = ev.target.closest ? ev.target.closest("summary")?.parentElement : null;
+        if (d?.dataset?.hilfe) { if (d.open) this._hilfeOffen.delete(d.dataset.hilfe); else this._hilfeOffen.add(d.dataset.hilfe); }
+      }, true);
+      wurzel.addEventListener("toggle", (ev) => {
+        const d = ev.target;
+        if (d?.dataset?.hilfe) { if (d.open) this._hilfeOffen.add(d.dataset.hilfe); else this._hilfeOffen.delete(d.dataset.hilfe); }
+      }, true);
+    }
+    return `<details class="pebs-hilfe" data-hilfe="${key}"${this._hilfeOffen.has(key) ? " open" : ""}><summary><ha-icon icon="mdi:help-circle-outline"></ha-icon><span>${titel}</span><ha-icon class="pebs-hilfe-pfeil" icon="mdi:chevron-down"></ha-icon></summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
+  }
+
+  _hilfeAllgemein() {
+    const tage = (this._daten && this._einst().erledigte_behalten_tage) || 90;
+    return this._hilfe("allgemein", "Wichtig zu wissen", [
+      "Eine gemeinsame Liste für die ganze Familie: Alle können Aufgaben und Termine eintragen, übernehmen, planen und erledigen.",
+      "<b>Wer bist du?</b> oben rechts legt fest, wer dieses Gerät benutzt – danach richten sich „Übernehmen“, „Meine“ und wer benachrichtigt wird. Personen mit eigenem Home-Assistant-Benutzer werden selbst erkannt.",
+      "Status: Neu → In Planung → In Bearbeitung → Erledigt. Übernehmen oder einen Termin planen setzt den Status von selbst.",
+      "Benachrichtigungen kommen über die Home-Assistant-App: Wer eine Aufgabe angelegt hat, erfährt Übernahme, Termin, Frist, Statuswechsel, Überspringen und Löschen; Vorgesehene bekommen neue Aufgaben mit dem Knopf „Übernehmen“; Eingeteilte erfahren, wenn jemand anderes Termin oder Frist ändert. Wer selbst ändert, bekommt nichts. Jeder Schalter ist in den Einstellungen einzeln abschaltbar.",
+      "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
+      `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
+    ]);
+  }
+
+  _hilfeListe() {
+    return this._hilfe("liste", "So funktioniert's", [
+      "<b>Neu</b>: Bezeichnung, Notiz, Kategorie, Tags, für wen (auch Externe wie „Oma“), Termin (Tag, auf Wunsch mit Uhrzeit) und Frist – als Datum oder „spätestens in X Tagen“. Auf Wunsch als Serie: täglich, alle X Tage, wöchentlich (auch bestimmte Wochentage), monatlich oder jährlich, nach Plan oder ab Erledigung.",
+      "Aufgabe antippen zeigt die Details mit Übernehmen oder Abgeben, Termin planen, Starten, Erledigt und bei Serien „Termin überspringen“; dazu Bearbeiten, Löschen und den Verlauf.",
+      "<b>Filter</b>: Personen (Meine, Von mir erstellt, Ohne Person oder einzelne), Kategorien und Tags, Sortieren, Gruppieren und „Erledigte zeigen“. Die Suche findet Bezeichnung, Notiz, Tags, Kategorie und Personen.",
+      "Detailliert oder kompakt, Gruppen und Details auf- oder zuklappen. Status-Gruppen lassen sich nach Termin unterteilen: die nächsten 14 Tage Tag für Tag, danach nach Monat. Die Standardansicht stellst du in den Einstellungen ein – für alle Geräte oder nur dieses.",
+      "<b>Benachrichtigen</b> je Aufgabe: beliebig viele Personen bekommen Bescheid, wenn sie erledigt oder begonnen wird, Termin oder Frist sich ändern, jemand sie übernimmt oder abgibt, Details sich ändern oder sie gelöscht wird.",
+    ]);
   }
 
   _zeichneZahlen() {
