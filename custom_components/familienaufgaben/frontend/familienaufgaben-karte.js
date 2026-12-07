@@ -3,9 +3,11 @@
  * Gemeinsame Aufgaben- und Terminliste für die Familie.
  * Daten und Logik: Integration „Familienaufgaben“ (Dienste familienaufgaben.*); läuft auch noch
  * mit der früheren Pyscript-Fassung (Dienste pyscript.familienaufgaben_*).
- * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu).
+ * Anzeige-Sensor: sensor.familienaufgaben (Attribut version → Karte lädt neu, link → Seite mit der Karte).
+ * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
+ * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.9.0";
+const FA_VERSION = "1.10.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -101,6 +103,17 @@ const esc = (s) =>
   String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[c]);
+const NOTIZ_MAX = 5000; // wie logik.NOTIZ_MAX
+// Innerhalb von Home Assistant zu einem Pfad wechseln (wie navigate() im Frontend)
+function navigieren(pfad) {
+  if (!pfad) return;
+  if (/^https?:/i.test(pfad)) {
+    window.location.assign(pfad);
+    return;
+  }
+  window.history.pushState(null, "", pfad);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+}
 const zwei = (n) => String(n).padStart(2, "0");
 const datStr = (d) => `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
 const heuteStr = () => datStr(new Date());
@@ -614,6 +627,8 @@ const CSS_EBENE = `
   .feld > .lab { font-size: 12.5px; font-weight: 600; color: var(--secondary-text-color); margin-bottom: 6px; display: flex; gap: 6px; align-items: center; }
   .feld > .lab .opt { font-weight: 400; opacity: .8; }
   .hilfe { font-size: 12px; color: var(--secondary-text-color); margin-top: 5px; }
+  .hilfe.vorlage { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; padding: 6px 10px; border-radius: 8px;
+    background: color-mix(in srgb, var(--primary-color) 10%, transparent); color: var(--primary-text-color); }
   input[type=text], input[type=search], input[type=date], input[type=time], input[type=number], input[type=tel], input[type=email], textarea, select {
     font: inherit; font-size: 15px; color: var(--primary-text-color); background: var(--card-background-color, #fff);
     border: 1px solid var(--divider-color); border-radius: 10px; padding: 8px 10px; outline: none; max-width: 100%; }
@@ -756,6 +771,8 @@ class FamilienaufgabenKarte extends HTMLElement {
   connectedCallback() {
     window.addEventListener("location-changed", this._onLoc);
     window.addEventListener("popstate", this._onLoc);
+    // Wechselt man per Link hierher, kann „location-changed“ schon vor dem Einhängen gekommen sein
+    if (this._daten) this._linkPruefen();
   }
 
   disconnectedCallback() {
@@ -836,10 +853,8 @@ class FamilienaufgabenKarte extends HTMLElement {
     }
     this._laedt = false;
     this._zeichnen();
-    if (!this._linkGeprueft && this._daten) {
-      this._linkGeprueft = true;
-      this._linkPruefen();
-    }
+    // ?aufgabe=<id> – auch nach späterem Laden, falls die Aufgabe beim ersten Mal noch fehlte (springt nur einmal)
+    if (this._daten) this._linkPruefen();
     if (this._nochmal) {
       this._nochmal = false;
       this._laden();
@@ -1680,6 +1695,7 @@ class FamilienaufgabenKarte extends HTMLElement {
   }
 
   _linkPruefen() {
+    if (this._helfer) return; // Formular für eine andere Karte – der Link gehört der Seite
     let id = null;
     try {
       id = new URLSearchParams(window.location.search).get("aufgabe");
@@ -1775,6 +1791,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     d.hidden = true;
     d.innerHTML = "";
     document.body.style.overflow = this._overflowVorher || "";
+    if (this._helfer) this._helferEnde();
   }
 
   _dlgZeichnen(neu = false) {
@@ -1927,7 +1944,8 @@ class FamilienaufgabenKarte extends HTMLElement {
   }
 
   // ---------------------------------------------------------------- Aufgabe anlegen / bearbeiten
-  _formOeffnen(a) {
+  // vorlage (nur für neue Aufgaben): { titel, notiz, tags, kategorie, fuer, quelle } – z. B. von einer anderen Karte
+  _formOeffnen(a, vorlage) {
     const ui = this._ui;
     const heute = heuteStr();
     if (a) {
@@ -1968,11 +1986,88 @@ class FamilienaufgabenKarte extends HTMLElement {
         serie_an: false, serie_einheit: "wochen", serie_n: 1, serie_wt: [], serie_basis: "plan", serie_ende: "",
         erinnerungen: erKopie(this._einst().erinnerungen_standard, true),
       };
+      if (vorlage) this._vorlageAnwenden(this._form, vorlage);
     }
     this._form.tagEingabe = "";
     this._form.externName = "";
     this._form.externFeld = null;
     this._dlgOeffnen("aufgabe");
+  }
+
+  _vorlageAnwenden(f, v) {
+    const text = (x, n) => String(x == null ? "" : x).replace(/\r\n?/g, "\n").trim().slice(0, n);
+    if (v.titel) f.titel = text(v.titel, 120).replace(/\s+/g, " ");
+    if (v.notiz) f.notiz = text(v.notiz, NOTIZ_MAX);
+    const tags = (Array.isArray(v.tags) ? v.tags : v.tags ? String(v.tags).split(",") : [])
+      .map((t) => String(t).trim().replace(/^#/, "").slice(0, 30))
+      .filter(Boolean);
+    for (const t of tags) if (!f.tags.some((x) => x.toLowerCase() === t.toLowerCase()) && f.tags.length < 10) f.tags.push(t);
+    if (v.kategorie && this._kat(v.kategorie)) f.kategorie = v.kategorie;
+    if (Array.isArray(v.fuer)) {
+      const personen = new Set(this._personen());
+      f.fuer = v.fuer.filter((p) => personen.has(p) || String(p).startsWith("extern:"));
+    }
+    if (v.quelle) f.quelle = text(v.quelle, 80);
+  }
+
+  /* Schnittstelle für andere Karten: Formular „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite öffnen, ohne die
+   * Seite zu wechseln. Gespeichert wird wie mit „Neu“ in der Karte; danach bietet ein Hinweis „Öffnen“ an (springt zur
+   * Aufgabe auf der Seite mit der Karte).
+   *   const K = customElements.get("familienaufgaben-karte");
+   *   if (K && K.neueAufgabe) {
+   *     const r = await K.neueAufgabe(hass, { titel, notiz, tags: ["Versicherungen"], quelle: "peBs Versicherungen" });
+   *   }
+   * r = { id, titel, link } nach dem Speichern, null beim Abbrechen. Wirft einen Fehler, wenn die Aufgaben nicht
+   * geladen werden können. */
+  static neueAufgabe(hass, vorlage) {
+    const helfer = document.createElement("familienaufgaben-karte");
+    return helfer._alsVorlageOeffnen(hass, vorlage || {});
+  }
+
+  async _alsVorlageOeffnen(hass, vorlage) {
+    this._helfer = true; // keine eigene Liste – nur Formular und Hinweis, danach räumt sich die Ebene selbst weg
+    this.setConfig({});
+    this._hass = hass;
+    const ort = window.location.href;
+    await this._laden();
+    if (!this._daten) throw new Error(this._fehler || "Die Aufgaben konnten nicht geladen werden.");
+    if (window.location.href !== ort) return null; // inzwischen auf eine andere Seite gewechselt
+    // Filter der Liste (Person, Kategorie, Tag) sind hier keine Vorgabe
+    this._ui = Object.assign({}, this._ui, { person: "alle", kategorie: "", tag: "" });
+    return new Promise((fertig) => {
+      this._helferFertig = fertig;
+      this._helferErgebnis = null;
+      // Seite gewechselt (auch Zurück-Taste): Formular schließen
+      this._helferWeg = () => this._dlgSchliessen();
+      window.addEventListener("location-changed", this._helferWeg);
+      window.addEventListener("popstate", this._helferWeg);
+      this._formOeffnen(null, vorlage);
+    });
+  }
+
+  _helferEnde() {
+    if (this._helferWeg) {
+      window.removeEventListener("location-changed", this._helferWeg);
+      window.removeEventListener("popstate", this._helferWeg);
+      this._helferWeg = null;
+    }
+    const fertig = this._helferFertig;
+    this._helferFertig = null;
+    if (fertig) fertig(this._helferErgebnis || null);
+    // Ebene entfernen, wenn der Hinweis „Aufgabe angelegt · Öffnen“ wieder weg ist
+    clearTimeout(this._helferTimer);
+    this._helferTimer = setTimeout(() => {
+      if (this._dlg || !this._host) return;
+      this._host.remove();
+      this._host = null;
+    }, this._helferErgebnis ? 8000 : 0);
+  }
+
+  // Link zur Aufgabe auf der Seite mit der Karte (Rückfall, falls die Integration ihn nicht mitschickt)
+  _aufgabeLink(id) {
+    const st = this._hass && this._hass.states[(this._config && this._config.entity) || "sensor.familienaufgaben"];
+    const basis = (st && st.attributes.link) || "/familienaufgaben";
+    return `${basis}${basis.includes("?") ? "&" : "?"}aufgabe=${encodeURIComponent(id)}`;
   }
 
   _pickerHtml(feld) {
@@ -2068,7 +2163,9 @@ class FamilienaufgabenKarte extends HTMLElement {
         <div class="reihe" style="margin-top:10px">Endet am <input type="date" data-f="serie_ende" value="${esc(f.serie_ende)}"><span class="hilfe" style="margin:0">(optional)</span></div>
         <div class="vorschau serie">↻ ${esc(serieText(this._formSerie()))}</div>`;
     }
+    const zeilen = Math.min(14, Math.max(3, String(f.notiz || "").split("\n").reduce((n, z) => n + 1 + Math.floor(z.length / 70), 0)));
     const inhalt = `
+      ${f.quelle ? `<div class="hilfe vorlage"><ha-icon icon="mdi:import"></ha-icon>Vorausgefüllt aus „${esc(f.quelle)}“ – ergänzen und speichern.</div>` : ""}
       <div class="feld" style="margin-top:4px">
         <div class="lab">Was ist zu tun?</div>
         <input class="gross" type="text" data-f="titel" value="${esc(f.titel)}" placeholder="z. B. Staubsaugen, TÜV Astra, Serie schauen" maxlength="120" autofocus>
@@ -2107,7 +2204,7 @@ class FamilienaufgabenKarte extends HTMLElement {
           <button type="button" class="sekundaer" data-d="tag-dazu"><ha-icon icon="mdi:plus"></ha-icon>Dazu</button></div>
         <datalist id="fa-tags">${[...alleTags.values()].map((t) => `<option value="${esc(t)}"></option>`).join("")}</datalist>
       </div>
-      <div class="feld"><div class="lab">Notiz</div><textarea data-f="notiz" maxlength="2000" placeholder="Details, Telefonnummer, Ort …">${esc(f.notiz)}</textarea></div>
+      <div class="feld"><div class="lab">Notiz</div><textarea data-f="notiz" maxlength="${NOTIZ_MAX}" rows="${zeilen}" placeholder="Details, Telefonnummer, Ort …">${esc(f.notiz)}</textarea></div>
       ${f.id ? `<div class="feld"><div class="lab">Status</div>${seg("status", STATUS.map((s) => [s.id, s.name]))}</div>` : ""}`;
     const fuss = `${f.id ? `<button class="sekundaer gefahr" data-d="loeschen"><ha-icon icon="mdi:delete-outline"></ha-icon>Löschen</button>` : ""}
       <span class="platz"></span>
@@ -2269,10 +2366,13 @@ class FamilienaufgabenKarte extends HTMLElement {
       }
       this._lokalErsetzen(r.aufgabe);
       if (r.folge) this._lokalErsetzen(r.folge);
+      const link = r.link || this._aufgabeLink(r.aufgabe.id);
+      if (this._helfer) this._helferErgebnis = { id: r.aufgabe.id, titel: r.aufgabe.titel, link };
       this._dlgSchliessen();
       if (!f.id) this._auf.delete(r.aufgabe.id);
       this._zeichnen();
-      this._toast(`${f.id ? "Gespeichert." : "Aufgabe angelegt."}${this._anText(r)}`);
+      if (this._helfer) this._toast(`Aufgabe angelegt.${this._anText(r)}`, "Öffnen", () => navigieren(link));
+      else this._toast(`${f.id ? "Gespeichert." : "Aufgabe angelegt."}${this._anText(r)}`);
       if (r.warnung) this._toast(r.warnung);
     } catch (e) {
       if (knopf) knopf.disabled = false;

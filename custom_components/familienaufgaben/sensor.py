@@ -1,7 +1,7 @@
 """Sensoren der Familienaufgaben.
 
 - ``sensor.familienaufgaben``: Zustand = offene Aufgaben; Attribut ``version`` zählt jede Änderung
-  hoch (daran erkennt die Karte, dass sie neu laden muss).
+  hoch (daran erkennt die Karte, dass sie neu laden muss), ``link`` ist die Seite mit der Karte.
 - ``sensor.familienaufgaben_<person>``: offene Aufgaben, bei denen die Person vorgesehen oder
   eingeteilt ist – für Abzeichen und Automationen.
 
@@ -93,7 +93,7 @@ class GesamtSensor(_Basis):
 
     _attr_icon = "mdi:clipboard-check-multiple-outline"
     _attr_name = None  # Hauptsensor des Geräts „Familienaufgaben“ → heißt wie das Gerät
-    _unrecorded_attributes = frozenset({"naechste", "stand", "version"})
+    _unrecorded_attributes = frozenset({"naechste", "stand", "version", "link"})
 
     def __init__(self, kern: FamilienaufgabenKern, entry: ConfigEntry) -> None:
         super().__init__(kern, entry)
@@ -118,6 +118,8 @@ class GesamtSensor(_Basis):
             "heute": k.get("heute", 0),
             "naechste": k.get("naechste", []),
             "stand": k.get("stand"),
+            # Seite mit der Karte (Option „Link“) – andere Karten bauen daraus „…?aufgabe=<id>“
+            "link": self._kern.link,
         }
 
 

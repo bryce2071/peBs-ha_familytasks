@@ -15,6 +15,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 PAPIERKORB = 20
+NOTIZ_MAX = 5000  # Zeichen – reicht auch für eine übernommene Antwort von Claude samt Zusammenhang
 VERLAUF_MAX = 40
 SICHERUNGEN = 14
 
@@ -763,7 +764,7 @@ def _eingabe(e, gueltig, kat_ids):
     if "titel" in e:
         f["titel"] = _txt(e.get("titel"), 120)
     if "notiz" in e:
-        f["notiz"] = _notiz_txt(e.get("notiz"), 2000)
+        f["notiz"] = _notiz_txt(e.get("notiz"), NOTIZ_MAX)
     if "kategorie" in e:
         k = str(e.get("kategorie") or "")
         f["kategorie"] = k if k in kat_ids else ""

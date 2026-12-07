@@ -57,6 +57,12 @@ class FamilienaufgabenKern:
         self._schreiben = asyncio.Lock()
         self._abmelden: list = []
 
+    def link_zu(self, aid: str | None) -> str:
+        """Link auf die Seite mit der Karte; mit ``aid`` springt die Karte zu dieser Aufgabe (``?aufgabe=…``)."""
+        if not aid:
+            return self.link
+        return self.link + ("&" if "?" in self.link else "?") + "aufgabe=" + aid
+
     # ------------------------------------------------------------------ Start/Stopp
 
     async def async_start(self) -> None:
@@ -209,7 +215,7 @@ class FamilienaufgabenKern:
             return 0
         einst = self.daten["einstellungen"]
         dienste = (einst.get("benachrichtigung") or {}).get(person) or []
-        link = self.link + ("?aufgabe=" + aid if aid else "")
+        link = self.link_zu(aid)
         anzahl = 0
         for dienst in dienste:
             daten: dict[str, Any] = {
@@ -565,7 +571,9 @@ class FamilienaufgabenKern:
         self._externe_merken(neu)
         ok = await self.async_geaendert()
         erreicht = await self._async_senden(meldungen, wer)
-        aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht}
+        aus: dict[str, Any] = {
+            "ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht, "link": self.link_zu(neu["id"]),
+        }
         if not ok:
             aus["warnung"] = WARNUNG_DATEI
         return copy.deepcopy(aus)

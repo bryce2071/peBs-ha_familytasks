@@ -38,6 +38,9 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
   E-Mail (über einen `notify`-Dienst). Fehlt Nummer, Adresse oder Dienst, kommt die Erinnerung
   per App; verpasste Erinnerungen (z. B. während eines Neustarts) werden bis 30 Minuten nachgeholt.
 - **Eigene Seite in der Seitenleiste** („Aufgaben“) und eine Karte für eigene Dashboards.
+- **Aufgaben aus anderen Karten:** Andere Karten (z. B. peBs Versicherungen & Verträge) öffnen das
+  Formular „Neue Aufgabe“ vorausgefüllt über ihrer eigenen Seite; nach dem Speichern springt
+  **Öffnen** zur neuen Aufgabe. Notizen dürfen bis zu 5000 Zeichen lang sein.
 
 ## Installation
 
@@ -78,7 +81,7 @@ Optionen den Pfad dorthin als Ziel der Benachrichtigungen eintragen (z. B. `/mei
 
 | Entität | Zustand | Attribute |
 |---|---|---|
-| `sensor.familienaufgaben` | offene Aufgaben | `neu`, `in_planung`, `in_bearbeitung`, `erledigt`, `ueberfaellig`, `heute`, `naechste`, `version` |
+| `sensor.familienaufgaben` | offene Aufgaben | `neu`, `in_planung`, `in_bearbeitung`, `erledigt`, `ueberfaellig`, `heute`, `naechste`, `version`, `link` (Seite mit der Karte) |
 | `sensor.familienaufgaben_<person>` | offene Aufgaben der Person | `ueberfaellig`, `heute`, `aufgaben` |
 
 Damit lassen sich Abzeichen, Automationen oder Sprachausgaben bauen, z. B. „Lena hat heute 2 Aufgaben“.
@@ -88,7 +91,7 @@ Damit lassen sich Abzeichen, Automationen oder Sprachausgaben bauen, z. B. „Le
 | Dienst | Zweck |
 |---|---|
 | `familienaufgaben.liste` | alle Aufgaben und Einstellungen (Antwort) |
-| `familienaufgaben.speichern` | Aufgabe anlegen (ohne `id`) oder ändern (mit `id`) |
+| `familienaufgaben.speichern` | Aufgabe anlegen (ohne `id`) oder ändern (mit `id`); Antwort mit `aufgabe` und `link` (springt zur Aufgabe) |
 | `familienaufgaben.aktion` | `uebernehmen`, `abgeben`, `planen`, `starten`, `erledigen`, `wieder_oeffnen`, `status`, `ueberspringen` |
 | `familienaufgaben.loeschen` / `wiederherstellen` / `papierkorb_leeren` | Papierkorb |
 | `familienaufgaben.einstellungen` | Einstellungen ändern |
@@ -105,6 +108,27 @@ data:
   kategorie: haushalt
   fuer: [person.lena]
   geplant: "{{ now().date() }}"
+```
+
+### Sprunglink und Formular für andere Karten
+
+- `<Link aus den Optionen>?aufgabe=<id>` öffnet die Seite mit der Karte, klappt die Aufgabe auf und
+  hebt sie kurz hervor – so funktionieren auch die Benachrichtigungen. Den Link nennen das Attribut
+  `link` von `sensor.familienaufgaben` und die Antwort von `familienaufgaben.speichern`.
+- Eine andere Karte kann das Formular „Neue Aufgabe“ vorausgefüllt öffnen, ohne die Seite zu wechseln
+  (die Karte von Familienaufgaben ist auf allen Dashboards geladen):
+
+```js
+const K = customElements.get("familienaufgaben-karte");
+if (K && K.neueAufgabe) {
+  const r = await K.neueAufgabe(hass, {
+    titel: "Kfz-Versicherung klären",
+    notiz: "Frage, Antwort, Quellen …",   // bis 5000 Zeichen
+    tags: ["Versicherungen"],
+    quelle: "peBs Versicherungen & Verträge", // erscheint als Hinweis im Formular
+  });
+  // r = { id, titel, link } nach dem Speichern, null beim Abbrechen
+}
 ```
 
 ## Daten und Sicherung
