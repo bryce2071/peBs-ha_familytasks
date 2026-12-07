@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.10.0";
+const FA_VERSION = "1.10.1";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -1067,16 +1067,18 @@ class FamilienaufgabenKarte extends HTMLElement {
       "Benachrichtigungen kommen über die Home-Assistant-App: Wer eine Aufgabe angelegt hat, erfährt Übernahme, Termin, Frist, Statuswechsel, Überspringen und Löschen; Vorgesehene bekommen neue Aufgaben mit dem Knopf „Übernehmen“; Eingeteilte erfahren, wenn jemand anderes Termin oder Frist ändert. Wer selbst ändert, bekommt nichts. Jeder Schalter ist in den Einstellungen einzeln abschaltbar.",
       "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
       `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
+      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen, Tag #Versicherungen) – den Rest ergänzt man und speichert. Die Versicherungskarte zeigt danach unter der Antwort einen Link, der hierher zur Aufgabe springt.",
     ]);
   }
 
   _hilfeListe() {
     return this._hilfe("liste", "So funktioniert's", [
-      "<b>Neu</b>: Bezeichnung, Notiz, Kategorie, Tags, für wen (auch Externe wie „Oma“), Termin (Tag, auf Wunsch mit Uhrzeit) und Frist – als Datum oder „spätestens in X Tagen“. Auf Wunsch als Serie: täglich, alle X Tage, wöchentlich (auch bestimmte Wochentage), monatlich oder jährlich, nach Plan oder ab Erledigung.",
+      "<b>Neu</b>: Bezeichnung, Notiz (bis 5000 Zeichen), Kategorie, Tags, für wen (auch Externe wie „Oma“), Termin (Tag, auf Wunsch mit Uhrzeit) und Frist – als Datum oder „spätestens in X Tagen“. Auf Wunsch als Serie: täglich, alle X Tage, wöchentlich (auch bestimmte Wochentage), monatlich oder jährlich, nach Plan oder ab Erledigung.",
       "Aufgabe antippen zeigt die Details mit Übernehmen oder Abgeben, Termin planen, Starten, Erledigt und bei Serien „Termin überspringen“; dazu Bearbeiten, Löschen und den Verlauf.",
       "<b>Filter</b>: Personen (Meine, Von mir erstellt, Ohne Person oder einzelne), Kategorien und Tags, Sortieren, Gruppieren und „Erledigte zeigen“. Die Suche findet Bezeichnung, Notiz, Tags, Kategorie und Personen.",
       "Detailliert oder kompakt, Gruppen und Details auf- oder zuklappen. Status-Gruppen lassen sich nach Termin unterteilen: die nächsten 14 Tage Tag für Tag, danach nach Monat. Die Standardansicht stellst du in den Einstellungen ein – für alle Geräte oder nur dieses.",
       "<b>Benachrichtigen</b> je Aufgabe: beliebig viele Personen bekommen Bescheid, wenn sie erledigt oder begonnen wird, Termin oder Frist sich ändern, jemand sie übernimmt oder abgibt, Details sich ändern oder sie gelöscht wird.",
+      "<b>Links auf eine Aufgabe</b> – aus einer Benachrichtigung („Öffnen“) oder aus einer anderen Karte (z. B. „Als Aufgabe angelegt: …“ in Versicherungen) – öffnen diese Seite, klappen die Aufgabe auf und heben sie kurz hervor.",
     ]);
   }
 
