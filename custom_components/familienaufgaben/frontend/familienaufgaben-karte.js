@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.14.0";
+const FA_VERSION = "1.15.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },

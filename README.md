@@ -43,7 +43,7 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
   Formular „Neue Aufgabe“ vorausgefüllt über ihrer eigenen Seite (auf Wunsch mit Frist bzw. Termin, z. B. aus dem Tab
   „Fristen“ in Versicherungen); nach dem Speichern springt **Öffnen** zur neuen Aufgabe. Notizen dürfen bis zu 5000
   Zeichen lang sein. Die Aufgabe merkt sich, aus welchem Eintrag sie kommt – so zeigt die andere Karte „Als Aufgabe
-  angelegt“ auf jedem Gerät (ab 1.13.0). Ab 1.14.0 gleicht die Karte dazu beim Laden jeder Seite den Speicher des
+  angelegt“ auf jedem Gerät (ab 1.13.0). Ab 1.15.0 gleicht die Karte dazu beim Laden jeder Seite den Speicher des
   Geräts mit `familienaufgaben.verweise` ab (melden und holen) – das wirkt auch für Karten mit älterem Baustein.
 
 ## Installation
