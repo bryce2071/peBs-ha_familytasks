@@ -40,8 +40,10 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
 - **Eigene Seite in der Seitenleiste** („Aufgaben“) und eine Karte für eigene Dashboards.
 - **Aufgaben aus anderen Karten:** Andere Karten (z. B. peBs Versicherungen & Verträge und peBs Hausanalyse Live mit
   „Als Aufgabe“ unter einer Antwort von Claude) öffnen das
-  Formular „Neue Aufgabe“ vorausgefüllt über ihrer eigenen Seite; nach dem Speichern springt
-  **Öffnen** zur neuen Aufgabe. Notizen dürfen bis zu 5000 Zeichen lang sein.
+  Formular „Neue Aufgabe“ vorausgefüllt über ihrer eigenen Seite (auf Wunsch mit Frist bzw. Termin, z. B. aus dem Tab
+  „Fristen“ in Versicherungen); nach dem Speichern springt **Öffnen** zur neuen Aufgabe. Notizen dürfen bis zu 5000
+  Zeichen lang sein. Die Aufgabe merkt sich, aus welchem Eintrag sie kommt – so zeigt die andere Karte „Als Aufgabe
+  angelegt“ auf jedem Gerät (ab 1.13.0).
 
 ## Installation
 
@@ -92,6 +94,7 @@ Damit lassen sich Abzeichen, Automationen oder Sprachausgaben bauen, z. B. „Le
 | Dienst | Zweck |
 |---|---|
 | `familienaufgaben.liste` | alle Aufgaben und Einstellungen (Antwort) |
+| `familienaufgaben.verweise` | zu welchen Einträgen anderer peBs-Karten es eine Aufgabe gibt: `verweise` = { Verweis: { id, titel, status, link } } (Antwort; optional nur bestimmte Verweise) |
 | `familienaufgaben.speichern` | Aufgabe anlegen (ohne `id`) oder ändern (mit `id`); Antwort mit `aufgabe` und `link` (springt zur Aufgabe) |
 | `familienaufgaben.aktion` | `uebernehmen`, `abgeben`, `planen`, `starten`, `erledigen`, `wieder_oeffnen`, `status`, `ueberspringen` |
 | `familienaufgaben.loeschen` / `wiederherstellen` / `papierkorb_leeren` | Papierkorb |
@@ -127,6 +130,8 @@ if (K && K.neueAufgabe) {
     notiz: "Frage, Antwort, Quellen …",   // bis 5000 Zeichen
     tags: ["Versicherungen"],
     quelle: "peBs Versicherungen & Verträge", // erscheint als Hinweis im Formular
+    frist: "2027-01-01",       // optional: „Bis Datum“ (ab heute); geplant: Termin
+    verweis: "w1x2y3z",        // optional: fester Schlüssel des Eintrags – für familienaufgaben.verweise
   });
   // r = { id, titel, link } nach dem Speichern, null beim Abbrechen
 }
