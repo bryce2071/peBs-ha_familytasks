@@ -1841,7 +1841,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       "Benachrichtigungen kommen über die Home-Assistant-App: Wer eine Aufgabe angelegt hat, erfährt Übernahme, Termin, Frist, Statuswechsel, Überspringen und Löschen; Vorgesehene bekommen neue Aufgaben mit dem Knopf „Übernehmen“; Eingeteilte erfahren, wenn jemand anderes Termin oder Frist ändert. Wer selbst ändert, bekommt nichts. Jeder Schalter ist in den Einstellungen einzeln abschaltbar.",
       "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
       `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
-      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an – in Versicherungen auch unter jedem Befund, Prüfpunkt, jeder Steuer-Aufgabe, den Eckdaten eines Vertrags, unter jedem Dokument, jedem Eintrag im Tab „Wissen“ und jeder Frist. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen bzw. mit den Angaben des Eintrags, Tag #Versicherungen bzw. #Haus; bei einer Frist auch „Bis Datum“ = Datum der Frist bzw. der Termin) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach auf jedem Gerät „Als Aufgabe angelegt: …“ mit einem Link, der hierher zur Aufgabe springt (die Aufgabe merkt sich, aus welchem Eintrag sie kommt; ist sie erledigt, steht „erledigt“ dahinter, ist sie gelöscht, verschwindet der Hinweis). Aufgaben, die vor Version 1.13.0 angelegt wurden, kennt die andere Karte nur auf dem Gerät, mit dem sie angelegt wurden.",
+      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an – in Versicherungen auch unter jedem Befund, Prüfpunkt, jeder Steuer-Aufgabe, den Eckdaten eines Vertrags, unter jedem Dokument, jedem Eintrag im Tab „Wissen“ und jeder Frist. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen bzw. mit den Angaben des Eintrags, Tag #Versicherungen bzw. #Haus; bei einer Frist auch „Bis Datum“ = Datum der Frist bzw. der Termin) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach auf jedem Gerät „Als Aufgabe angelegt: …“ mit einem Link, der hierher zur Aufgabe springt (die Aufgabe merkt sich, aus welchem Eintrag sie kommt; ist sie erledigt, steht „erledigt“ dahinter, ist sie gelöscht, verschwindet der Hinweis). Das gilt für alle peBs-Karten mit „Als Aufgabe“: Was sich ein Gerät gemerkt hat (auch ältere Aufgaben), meldet es beim Laden der Seite hierher, und jedes Gerät holt sich die Liste – bei Karten mit älterem Baustein erscheint der Hinweis nach dem nächsten Laden der Seite, erledigte mit „(erledigt)“.",
       "<b>Speichern</b> (Aufgabe, Termin, Einstellungen): Der Knopf blinkt „Wird gespeichert …“. Danach schließt sich der Dialog und unten steht kurz „Gespeichert.“ bzw. „Aufgabe angelegt.“ – klappt es nicht, bleibt der Dialog offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht im Dialog.",
       "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach.",
       "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
@@ -3936,3 +3936,64 @@ class FamilienaufgabenPanel extends HTMLElement {
 if (!customElements.get("familienaufgaben-panel")) {
   customElements.define("familienaufgaben-panel", FamilienaufgabenPanel);
 }
+
+/* Brücke für den Baustein „Weitergeben“ der anderen peBs-Karten („Als Aufgabe“): Diese Datei ist auf allen Dashboards
+ * geladen. Beim Laden der Seite und danach alle 5 Minuten meldet sie, welche Aufgaben sich dieses Gerät gemerkt hat
+ * (Speicher „pebs-weitergeben-aufgaben“ im Browser, Schlüssel = Eintrag der anderen Karte), an den Dienst verweise –
+ * die Aufgabe übernimmt den Schlüssel als Verweis – und schreibt alle Verweise aus peBs Familienaufgaben zurück in
+ * diesen Speicher. So steht „Als Aufgabe angelegt“ auf jedem Gerät, auch in Karten mit älterem Baustein (dort nach dem
+ * nächsten Laden der Seite); gelöschte Aufgaben fallen heraus, erledigte heißen „… (erledigt)“. */
+(() => {
+  if (window.__faWeitergebenBruecke) return;
+  window.__faWeitergebenBruecke = true;
+  const SPEICHER = "pebs-weitergeben-aufgaben";
+  const lesen = () => {
+    try {
+      const d = JSON.parse(window.localStorage.getItem(SPEICHER) || "{}");
+      return d && typeof d === "object" ? d : {};
+    } catch (x) {
+      return {};
+    }
+  };
+  let laeuft = false;
+  const abgleichen = async () => {
+    const ha = document.querySelector("home-assistant");
+    const hass = ha && ha.hass;
+    if (!hass || !hass.connection) return false;
+    const dienst = hass.services && hass.services.familienaufgaben && hass.services.familienaufgaben.verweise;
+    if (!dienst || laeuft) return true;
+    laeuft = true;
+    try {
+      const melden = {};
+      for (const [k, a] of Object.entries(lesen())) if (a && a.id && !a.server && !a.gemeldet) melden[k] = String(a.id);
+      const w = await hass.callWS({ type: "call_service", domain: "familienaufgaben", service: "verweise", service_data: { melden }, return_response: true });
+      const r = (w && w.response) || {};
+      if (!r.ok || !r.verweise) return true;
+      const d = lesen(); // inzwischen vielleicht ergänzt
+      const unbekannt = new Set(r.unbekannt || []);
+      for (const [k, a] of Object.entries(d)) {
+        if (!a || typeof a !== "object") continue;
+        if (unbekannt.has(k) || (a.server && !r.verweise[k])) delete d[k]; // gelöscht
+        else if (melden[k] && !r.verweise[k]) a.gemeldet = true; // Aufgabe hängt schon an einem anderen Eintrag
+      }
+      for (const [k, a] of Object.entries(r.verweise)) {
+        d[k] = Object.assign({}, d[k] || {}, { id: a.id, titel: `${a.titel}${a.status === "erledigt" ? " (erledigt)" : ""}`, link: a.link, zeit: (d[k] && d[k].zeit) || Date.now(), server: true });
+      }
+      window.localStorage.setItem(SPEICHER, JSON.stringify(d));
+    } catch (x) {
+      /* nächster Versuch beim nächsten Abgleich */
+    } finally {
+      laeuft = false;
+    }
+    return true;
+  };
+  let versuche = 0;
+  const start = async () => {
+    if (!(await abgleichen()) && versuche < 30) {
+      versuche += 1;
+      setTimeout(start, 2000); // Home Assistant ist noch nicht bereit
+    }
+  };
+  setTimeout(start, 1500);
+  setInterval(abgleichen, 5 * 60 * 1000);
+})();

@@ -534,12 +534,30 @@ class FamilienaufgabenKern:
     async def _dienst_verweise(self, daten: dict, _context: Context | None) -> dict:
         """Für andere peBs-Karten (Baustein „Weitergeben“): zu welchen ihrer Einträge es eine Aufgabe gibt – damit
         „Als Aufgabe angelegt“ auf jedem Gerät steht, nicht nur auf dem, mit dem sie angelegt wurde."""
+        # „melden“: Verweis → Aufgabe, die ein Gerät sich gemerkt hat (z. B. von Karten mit älterem Baustein) – die
+        # Aufgabe übernimmt den Verweis, wenn sie noch keinen hat; „unbekannt“ = Aufgabe gibt es nicht (mehr)
+        unbekannt = []
+        melden = daten.get("melden")
+        geaendert = False
+        if isinstance(melden, dict):
+            for verweis, aid in list(melden.items())[:500]:
+                v = L._verweis(verweis)
+                if not v:
+                    continue
+                a = self._finde(str(aid or ""))
+                if not a:
+                    unbekannt.append(v)
+                elif not a.get("verweis"):
+                    a["verweis"] = v
+                    geaendert = True
+        if geaendert:
+            await self.async_geaendert()
         gesucht = daten.get("verweise")
         gesucht = {str(v) for v in gesucht} if isinstance(gesucht, list) else None
         aus = L.verweise(self.daten["aufgaben"], gesucht)
         for v in aus.values():
             v["link"] = self.link_zu(v["id"])
-        return {"ok": True, "verweise": aus}
+        return {"ok": True, "verweise": aus, "unbekannt": unbekannt}
 
     async def _dienst_speichern(self, daten: dict, context: Context | None) -> dict:
         aufgabe = daten.get("aufgabe")
