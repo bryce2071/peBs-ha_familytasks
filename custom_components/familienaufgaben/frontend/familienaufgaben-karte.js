@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.12.1";
+const FA_VERSION = "1.13.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -1581,7 +1581,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       "Benachrichtigungen kommen über die Home-Assistant-App: Wer eine Aufgabe angelegt hat, erfährt Übernahme, Termin, Frist, Statuswechsel, Überspringen und Löschen; Vorgesehene bekommen neue Aufgaben mit dem Knopf „Übernehmen“; Eingeteilte erfahren, wenn jemand anderes Termin oder Frist ändert. Wer selbst ändert, bekommt nichts. Jeder Schalter ist in den Einstellungen einzeln abschaltbar.",
       "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
       `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
-      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an – in Versicherungen auch unter jedem Befund, Prüfpunkt, jeder Steuer-Aufgabe, den Eckdaten eines Vertrags, unter jedem Dokument und jedem Eintrag im Tab „Wissen“. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen bzw. mit den Angaben des Eintrags, Tag #Versicherungen bzw. #Haus) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach „Als Aufgabe angelegt: …“ mit einem Link, der hierher zur Aufgabe springt (bei Befunden, Dokumenten und ähnlichen Einträgen nur auf dem Gerät, mit dem sie angelegt wurde).",
+      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an – in Versicherungen auch unter jedem Befund, Prüfpunkt, jeder Steuer-Aufgabe, den Eckdaten eines Vertrags, unter jedem Dokument, jedem Eintrag im Tab „Wissen“ und jeder Frist. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen bzw. mit den Angaben des Eintrags, Tag #Versicherungen bzw. #Haus; bei einer Frist auch „Bis Datum“ = Datum der Frist bzw. der Termin) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach auf jedem Gerät „Als Aufgabe angelegt: …“ mit einem Link, der hierher zur Aufgabe springt (die Aufgabe merkt sich, aus welchem Eintrag sie kommt; ist sie erledigt, steht „erledigt“ dahinter, ist sie gelöscht, verschwindet der Hinweis). Aufgaben, die vor Version 1.13.0 angelegt wurden, kennt die andere Karte nur auf dem Gerät, mit dem sie angelegt wurden.",
       "<b>Speichern</b> (Aufgabe, Termin, Einstellungen): Der Knopf blinkt „Wird gespeichert …“. Danach schließt sich der Dialog und unten steht kurz „Gespeichert.“ bzw. „Aufgabe angelegt.“ – klappt es nicht, bleibt der Dialog offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht im Dialog.",
       "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach.",
     ]);
@@ -2464,7 +2464,8 @@ class FamilienaufgabenKarte extends HTMLElement {
   }
 
   // ---------------------------------------------------------------- Aufgabe anlegen / bearbeiten
-  // vorlage (nur für neue Aufgaben): { titel, notiz, tags, kategorie, fuer, quelle } – z. B. von einer anderen Karte
+  // vorlage (nur für neue Aufgaben): { titel, notiz, tags, kategorie, fuer, quelle, frist, geplant, zeit, verweis } –
+  // z. B. von einer anderen Karte; frist/geplant als JJJJ-MM-TT (nur ab heute), verweis = Schlüssel des Eintrags dort
   _formOeffnen(a, vorlage) {
     const ui = this._ui;
     const heute = heuteStr();
@@ -2528,6 +2529,18 @@ class FamilienaufgabenKarte extends HTMLElement {
       f.fuer = v.fuer.filter((p) => personen.has(p) || String(p).startsWith("extern:"));
     }
     if (v.quelle) f.quelle = text(v.quelle, 80);
+    // Frist bzw. Termin aus der anderen Karte (z. B. Kündigungsfrist) – vergangene Daten bleiben leer
+    const tag = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) && parseDat(x) && String(x) >= heuteStr() ? String(x) : "");
+    if (tag(v.frist)) {
+      f.frist_modus = "datum";
+      f.frist = tag(v.frist);
+    }
+    if (tag(v.geplant)) {
+      f.geplant = tag(v.geplant);
+      if (/^\d{2}:\d{2}$/.test(String(v.zeit || ""))) f.zeit = String(v.zeit);
+    }
+    // Woher die Aufgabe kommt: Die andere Karte zeigt damit auf jedem Gerät „Als Aufgabe angelegt“ (Dienst verweise)
+    if (/^[A-Za-z0-9_.:|/@#+-]{1,120}$/.test(String(v.verweis || ""))) f.verweis = String(v.verweis);
   }
 
   /* Schnittstelle für andere Karten: Formular „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite öffnen, ohne die
@@ -2537,6 +2550,9 @@ class FamilienaufgabenKarte extends HTMLElement {
    *   if (K && K.neueAufgabe) {
    *     const r = await K.neueAufgabe(hass, { titel, notiz, tags: ["Versicherungen"], quelle: "peBs Versicherungen" });
    *   }
+   * Optional: frist bzw. geplant (JJJJ-MM-TT) setzen Frist bzw. Termin vor; verweis (fester Schlüssel des Eintrags in
+   * der anderen Karte) wird an der Aufgabe gespeichert – der Dienst verweise nennt dann zu jedem Verweis die Aufgabe
+   * (id, titel, status, link), so zeigt die andere Karte „Als Aufgabe angelegt“ auf jedem Gerät.
    * r = { id, titel, link } nach dem Speichern, null beim Abbrechen. Wirft einen Fehler, wenn die Aufgaben nicht
    * geladen werden können. */
   static neueAufgabe(hass, vorlage) {
@@ -2873,6 +2889,7 @@ class FamilienaufgabenKarte extends HTMLElement {
     };
     if (f.frist_modus === "datum") p.frist = f.frist;
     if (f.frist_modus === "relativ") p.frist_rel = { n, einheit: f.frist_einheit };
+    if (!f.id && f.verweis) p.verweis = f.verweis;
     if (f.id) {
       p.id = f.id;
       p.status = f.status;

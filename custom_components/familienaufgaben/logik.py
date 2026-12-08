@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta
 
@@ -706,8 +707,32 @@ def _leere_aufgabe():
         "serie": None, "serie_id": None, "folge_id": None,
         "erstellt": "", "erstellt_von": "", "geaendert": "", "geaendert_von": "",
         "erledigt_am": None, "erledigt_von": None, "verlauf": [],
-        "erinnerungen": [], "gesendet": {},
+        "erinnerungen": [], "gesendet": {}, "verweis": None,
     }
+
+
+_VERWEIS = re.compile(r"^[A-Za-z0-9_.:|/@#+-]{1,120}$")
+
+
+def _verweis(w):
+    """Kennung des Eintrags in einer anderen peBs-Karte, aus dem die Aufgabe angelegt wurde (z. B. „w1x2y3z“)."""
+    w = str(w or "").strip()
+    return w if _VERWEIS.match(w) else None
+
+
+def verweise(aufgaben, gesucht=None):
+    """Verweis → Aufgabe (id, titel, status) für andere peBs-Karten: „Als Aufgabe angelegt“ auf jedem Gerät.
+    Gibt es zu einem Eintrag mehrere Aufgaben, zählt eine offene vor einer erledigten, sonst die neueste."""
+    aus = {}
+    for a in aufgaben:
+        v = a.get("verweis")
+        if not v or (gesucht is not None and v not in gesucht):
+            continue
+        alt = aus.get(v)
+        if alt and alt["status"] != "erledigt" and a.get("status") == "erledigt":
+            continue
+        aus[v] = {"id": a.get("id"), "titel": a.get("titel") or "", "status": a.get("status") or "neu"}
+    return aus
 
 
 def _normalisieren(d, standard_melden=None):
@@ -770,6 +795,8 @@ def _eingabe(e, gueltig, kat_ids):
         f["kategorie"] = k if k in kat_ids else ""
     if "tags" in e:
         f["tags"] = _tags(e.get("tags"))
+    if e.get("verweis"):
+        f["verweis"] = _verweis(e.get("verweis"))
     if "fuer" in e:
         f["fuer"] = _personen(e.get("fuer"), gueltig)
     if "macher" in e:
@@ -1144,7 +1171,7 @@ def _erstellen(e, akteur, jetzt, gueltig, kat_ids, namen, std_er=None, opt=None)
     heute = jetzt.date()
     a = _leere_aufgabe()
     for k in ("titel", "notiz", "kategorie", "tags", "fuer", "macher", "melden_an", "melden_bei", "geplant", "zeit",
-              "frist", "frist_rel", "serie", "erinnerungen"):
+              "frist", "frist_rel", "serie", "erinnerungen", "verweis"):
         if k in f:
             a[k] = f[k]
     if "erinnerungen" not in f:

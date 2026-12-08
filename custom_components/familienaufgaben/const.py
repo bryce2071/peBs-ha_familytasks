@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "familienaufgaben"
 NAME = "Familienaufgaben"
-VERSION = "1.12.1"
+VERSION = "1.13.0"
 
 # Daten: <config>/familienaufgaben/aufgaben.json (wie in der früheren Pyscript-Fassung)
 ORDNER = "familienaufgaben"
@@ -32,6 +32,7 @@ STANDARD_LINK = f"/{PANEL_PFAD}"
 # Dienste
 DIENSTE = (
     "liste",
+    "verweise",
     "speichern",
     "aktion",
     "loeschen",

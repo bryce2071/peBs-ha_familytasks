@@ -75,7 +75,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             name,
             _ausfuehren,
             schema=_DIENST_SCHEMA,
-            supports_response=SupportsResponse.ONLY if name == "liste" else SupportsResponse.OPTIONAL,
+            supports_response=SupportsResponse.ONLY if name in ("liste", "verweise") else SupportsResponse.OPTIONAL,
         )
     return True
 

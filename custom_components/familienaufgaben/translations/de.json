@@ -37,6 +37,16 @@
       "name": "Liste",
       "description": "Liefert alle Aufgaben, die Einstellungen und wer der Aufrufer ist (für die Karte)."
     },
+    "verweise": {
+      "name": "Verweise",
+      "description": "Für andere peBs-Karten: zu welchen ihrer Einträge es schon eine Aufgabe gibt (Feld „verweis“ der Aufgabe) – mit Titel, Status und Link.",
+      "fields": {
+        "verweise": {
+          "name": "Verweise",
+          "description": "Liste der gesuchten Verweise; leer = alle."
+        }
+      }
+    },
     "speichern": {
       "name": "Aufgabe speichern",
       "description": "Legt eine Aufgabe an (ohne ID) oder ändert sie (mit ID). Felder entweder als „Aufgabe“ (Objekt) oder einzeln. Personen als person.xyz, andere einfach mit Namen.",

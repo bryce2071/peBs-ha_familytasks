@@ -1,5 +1,12 @@
 liste:
 
+verweise:
+  fields:
+    verweise:
+      example: '["w1x2y3z"]'
+      selector:
+        object:
+
 speichern:
   fields:
     aufgabe:
