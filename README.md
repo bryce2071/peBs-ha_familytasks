@@ -38,7 +38,8 @@ angelegt hat, bekommt auf dem Handy Bescheid, wenn sich daran etwas tut.
   E-Mail (über einen `notify`-Dienst). Fehlt Nummer, Adresse oder Dienst, kommt die Erinnerung
   per App; verpasste Erinnerungen (z. B. während eines Neustarts) werden bis 30 Minuten nachgeholt.
 - **Eigene Seite in der Seitenleiste** („Aufgaben“) und eine Karte für eigene Dashboards.
-- **Aufgaben aus anderen Karten:** Andere Karten (z. B. peBs Versicherungen & Verträge) öffnen das
+- **Aufgaben aus anderen Karten:** Andere Karten (z. B. peBs Versicherungen & Verträge und peBs Hausanalyse Live mit
+  „Als Aufgabe“ unter einer Antwort von Claude) öffnen das
   Formular „Neue Aufgabe“ vorausgefüllt über ihrer eigenen Seite; nach dem Speichern springt
   **Öffnen** zur neuen Aufgabe. Notizen dürfen bis zu 5000 Zeichen lang sein.
 
