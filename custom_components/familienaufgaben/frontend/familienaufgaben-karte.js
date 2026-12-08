@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.10.2";
+const FA_VERSION = "1.11.0";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -733,7 +733,177 @@ const CSS_EBENE = `
 `;
 
 // ------------------------------------------------------------------ Karte
+// ------------------------------------------------------------------ Rückmeldung beim Speichern (gleich in allen peBs-Karten)
+// Der gedrückte Knopf blinkt „Wird gespeichert …“, danach steht dort „✓ Gespeichert“ oder „✗ Nicht gespeichert“ mit dem
+// Grund darunter. Der Zustand hängt am Merkmal des Knopfs (Aktion, Formular, Kennung, Beschriftung) und übersteht so
+// das Neuzeichnen der Karte. arbeit() meldet: false = nicht gespeichert, Text = nicht gespeichert mit Grund,
+// Fehler werfen = nicht gespeichert mit Fehlertext, null = abgebrochen bzw. Rückfrage (keine Anzeige),
+// alles andere = gespeichert.
+class PebsSpeichern {
+  constructor(wurzel) {
+    this.wurzel = wurzel;
+    this.stand = null;
+    this.geaendert = new Set();
+    try {
+      const blatt = new CSSStyleSheet();
+      blatt.replaceSync(PebsSpeichern.STIL);
+      wurzel.adoptedStyleSheets = [...wurzel.adoptedStyleSheets, blatt];
+    } catch (e) {
+      /* ohne eigenen Stil: nur der Text am Knopf wechselt */
+    }
+    this.beobachter = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => this.anwenden());
+  }
+
+  static merkmal(knopf) {
+    const attr = (el) => [...el.attributes]
+      .filter((a) => /^(data-|id$|name$|value$|type$)/.test(a.name))
+      .map((a) => `${a.name}=${a.value}`).join(",");
+    const teile = [`${knopf.tagName}[${attr(knopf)}]`];
+    const form = knopf.closest("form");
+    if (form) {
+      teile.push(`form[${attr(form)}]`);
+      form.querySelectorAll('input[type="hidden"]').forEach((i) => teile.push(`${i.name}=${i.value}`));
+    }
+    for (let el = knopf.parentElement; el; el = el.parentElement) {
+      const d = el.dataset || {};
+      if (el !== form && (d.id || d.key || d.uid)) {
+        teile.push(`${el.tagName}[${d.id || ""},${d.key || ""},${d.uid || ""}]`);
+        break;
+      }
+    }
+    teile.push(knopf._pebsSp ? knopf._pebsSp.text : (knopf.textContent || "").trim());
+    return teile.join("|");
+  }
+
+  // arbeit ausführen und den Stand am Knopf zeigen; texte: {laeuft, ok, fehler} ersetzt die Standardtexte
+  async speichern(knopf, arbeit, texte = {}) {
+    if (!knopf || !knopf.isConnected) return arbeit();
+    const merkmal = PebsSpeichern.merkmal(knopf);
+    if (this.stand && this.stand.merkmal === merkmal && this.stand.phase === "laeuft") return undefined; // läuft schon
+    this.beenden();
+    const s = {
+      merkmal, phase: "laeuft", grund: "",
+      texte: { laeuft: "Wird gespeichert …", ok: "✓ Gespeichert", fehler: "✗ Nicht gespeichert", ...texte },
+    };
+    this.stand = s;
+    this.anwenden();
+    const beginn = Date.now();
+    let ergebnis;
+    let grund = "";
+    try {
+      ergebnis = await arbeit();
+    } catch (e) {
+      ergebnis = false;
+      grund = String(e?.message || e || "");
+    }
+    if (ergebnis === null && !grund) {
+      if (this.stand === s) this.beenden();
+      return null;
+    }
+    if (typeof ergebnis === "string") grund = ergebnis;
+    const ok = ergebnis !== false && typeof ergebnis !== "string" && !grund;
+    const rest = 450 - (Date.now() - beginn); // „Wird gespeichert …“ kurz sichtbar lassen
+    if (rest > 0) await new Promise((fertig) => setTimeout(fertig, rest));
+    if (this.stand !== s) return ergebnis;
+    s.phase = ok ? "ok" : "fehler";
+    s.grund = ok ? "" : grund;
+    this.anwenden();
+    clearTimeout(this.uhr);
+    this.uhr = setTimeout(() => {
+      if (this.stand === s) this.beenden();
+    }, ok ? 2500 : 6000);
+    return ergebnis;
+  }
+
+  anwenden() {
+    const s = this.stand;
+    if (!s || !this.wurzel) return;
+    this.beobachter?.disconnect();
+    try {
+      for (const k of this.wurzel.querySelectorAll("button")) {
+        const merk = k._pebsSp ? k._pebsSp.merkmal : PebsSpeichern.merkmal(k);
+        if (merk === s.merkmal) this.zeigen(k, s);
+      }
+    } finally {
+      this.beobachter?.observe(this.wurzel, { childList: true, subtree: true });
+    }
+  }
+
+  zeigen(k, s) {
+    if (!k._pebsSp) {
+      k._pebsSp = { merkmal: s.merkmal, html: k.innerHTML, text: (k.textContent || "").trim(), phase: "" };
+      this.geaendert.add(k);
+    }
+    if (k._pebsSp.phase === s.phase) return;
+    k._pebsSp.phase = s.phase;
+    k.classList.remove("pebs-sp-laeuft", "pebs-sp-ok", "pebs-sp-fehler");
+    k.classList.add(`pebs-sp-${s.phase}`);
+    k.textContent = s.texte[s.phase];
+    if (s.phase === "laeuft") k.setAttribute("aria-busy", "true");
+    else k.removeAttribute("aria-busy");
+    // Liegt der Knopf nach dem Neuzeichnen in einem zugeklappten Bereich, steht der Stand an dessen Überschrift
+    let zu = null;
+    for (let el = k.parentElement; el && el !== this.wurzel; el = el.parentElement) {
+      if (el.tagName === "DETAILS" && !el.open) zu = el;
+    }
+    const ueberschrift = zu && zu.querySelector(":scope > summary");
+    k._pebsSpMarke?.remove();
+    k._pebsSpMarke = null;
+    if (ueberschrift) {
+      const m = document.createElement("span");
+      m.className = `pebs-sp-marke pebs-sp-${s.phase}`;
+      m.textContent = s.texte[s.phase];
+      ueberschrift.appendChild(m);
+      k._pebsSpMarke = m;
+    }
+    k._pebsSpGrund?.remove();
+    if (s.phase === "fehler" && s.grund) {
+      const g = document.createElement("span");
+      g.className = "pebs-sp-grund";
+      g.setAttribute("role", "alert");
+      g.textContent = s.grund;
+      if (k.parentElement) k.parentElement.appendChild(g); // unter die Knopfreihe, nicht zwischen die Knöpfe
+      else k.insertAdjacentElement("afterend", g);
+      k._pebsSpGrund = g;
+    }
+  }
+
+  beenden() {
+    clearTimeout(this.uhr);
+    this.stand = null;
+    this.beobachter?.disconnect();
+    for (const k of this.geaendert) {
+      k._pebsSpGrund?.remove();
+      k._pebsSpMarke?.remove();
+      if (k.isConnected && k._pebsSp) {
+        k.innerHTML = k._pebsSp.html;
+        k.classList.remove("pebs-sp-laeuft", "pebs-sp-ok", "pebs-sp-fehler");
+        k.removeAttribute("aria-busy");
+      }
+      delete k._pebsSp;
+      delete k._pebsSpGrund;
+      delete k._pebsSpMarke;
+    }
+    this.geaendert.clear();
+  }
+}
+PebsSpeichern.STIL = `
+  .pebs-sp-laeuft { pointer-events:none; cursor:progress; animation:pebs-sp-blinken .9s ease-in-out infinite; }
+  .pebs-sp-ok { background:var(--success-color, #43a047) !important; border-color:var(--success-color, #43a047) !important; color:#fff !important; }
+  .pebs-sp-fehler { background:var(--error-color, #db4437) !important; border-color:var(--error-color, #db4437) !important; color:#fff !important; }
+  .pebs-sp-marke { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:.78rem; font-weight:600; vertical-align:middle; }
+  .pebs-sp-grund { display:block; flex-basis:100%; margin-top:4px; color:var(--error-color, #db4437); font-size:.8rem; line-height:1.3; }
+  @keyframes pebs-sp-blinken { 50% { opacity:.35; } }
+  @media (prefers-reduced-motion: reduce) { .pebs-sp-laeuft { animation:none; opacity:.6; } }
+`;
+
 class FamilienaufgabenKarte extends HTMLElement {
+  // Rückmeldung beim Speichern im Dialog (Knopf blinkt, dann ✓ oder ✗)
+  get _spDlg() {
+    if (!this.__spDlg) this.__spDlg = new PebsSpeichern(this._ebene());
+    return this.__spDlg;
+  }
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -1068,6 +1238,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
       `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
       "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen, Tag #Versicherungen bzw. #Haus) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach unter der Antwort einen Link, der hierher zur Aufgabe springt.",
+      "<b>Speichern</b> (Aufgabe, Termin, Einstellungen): Der Knopf blinkt „Wird gespeichert …“. Danach schließt sich der Dialog und unten steht kurz „Gespeichert.“ bzw. „Aufgabe angelegt.“ – klappt es nicht, bleibt der Dialog offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht im Dialog.",
     ]);
   }
 
@@ -1818,6 +1989,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       <div class="d-fuss">${fuss}</div>`;
   }
 
+  // Fehler im Dialog zeigen; gibt false zurück (= nicht gespeichert, für die Rückmeldung am Knopf)
   _fehlerZeigen(text) {
     this._dlgFehler = text;
     const el = this._ebene().querySelector(".d-fehler");
@@ -1825,6 +1997,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       el.textContent = text;
       el.scrollIntoView({ block: "nearest" });
     }
+    return false;
   }
 
   _dKlick(e) {
@@ -2316,7 +2489,8 @@ class FamilienaufgabenKarte extends HTMLElement {
         return;
       }
       case "speichern":
-        this._formSpeichern();
+        // Der Knopf zeigt „Wird gespeichert …“; danach schließt sich der Dialog (Meldung unten) oder er wird rot
+        this._spDlg.speichern(el, () => this._formSpeichern());
         return;
       default:
         return;
@@ -2376,11 +2550,11 @@ class FamilienaufgabenKarte extends HTMLElement {
       if (this._helfer) this._toast(`Aufgabe angelegt.${this._anText(r)}`, "Öffnen", () => navigieren(link));
       else this._toast(`${f.id ? "Gespeichert." : "Aufgabe angelegt."}${this._anText(r)}`);
       if (r.warnung) this._toast(r.warnung);
+      return true;
     } catch (e) {
       if (knopf) knopf.disabled = false;
-      this._fehlerZeigen(`Fehler: ${(e && (e.message || e.code)) || e}`);
+      return this._fehlerZeigen(`Fehler: ${(e && (e.message || e.code)) || e}`);
     }
-    return null;
   }
 
   // ---------------------------------------------------------------- Erinnerungen
@@ -2640,12 +2814,17 @@ class FamilienaufgabenKarte extends HTMLElement {
       return;
     }
     if (d === "speichern") {
-      el.disabled = true;
-      const r = await this._aktion(p.id, "planen", { geplant: p.geplant || "", zeit: p.geplant ? p.zeit || "" : "", macher: p.macher });
-      if (r) {
-        this._dlgSchliessen();
-        this._toast(`${p.geplant ? `Termin: ${fmtTag(p.geplant, heuteStr())}${p.geplant && p.zeit ? ` ${p.zeit}` : ""}` : "Termin entfernt."}${this._anText(r)}`);
-      } else el.disabled = false;
+      await this._spDlg.speichern(el, async () => {
+        el.disabled = true;
+        const r = await this._aktion(p.id, "planen", { geplant: p.geplant || "", zeit: p.geplant ? p.zeit || "" : "", macher: p.macher });
+        if (r) {
+          this._dlgSchliessen();
+          this._toast(`${p.geplant ? `Termin: ${fmtTag(p.geplant, heuteStr())}${p.geplant && p.zeit ? ` ${p.zeit}` : ""}` : "Termin entfernt."}${this._anText(r)}`);
+          return true;
+        }
+        el.disabled = false;
+        return false;
+      });
     }
   }
 
@@ -2981,60 +3160,62 @@ class FamilienaufgabenKarte extends HTMLElement {
         if (ok && this._daten) this._daten.papierkorb = (this._daten.papierkorb || []).filter((p) => p.id !== el.dataset.id);
         break;
       }
-      case "speichern": {
-        if (e.neuExtern && e.neuExtern.trim()) {
-          const n = e.neuExtern.trim().slice(0, 40);
-          if (!e.externe.some((x) => x.toLowerCase() === n.toLowerCase())) e.externe.push(n);
-        }
-        const ers = erBereinigt(e.erinnerungen_standard);
-        if (ers.fehler) {
-          this._fehlerZeigen(ers.fehler);
-          return;
-        }
-        el.disabled = true;
-        try {
-          const r = await this._dienst("einstellungen", {
-            einstellungen: {
-              kategorien: e.kategorien.filter((k) => String(k.name || "").trim()),
-              externe: e.externe,
-              benachrichtigung: e.benachrichtigung,
-              ersteller_melden: e.ersteller_melden,
-              zugewiesene_melden: e.zugewiesene_melden,
-              beteiligte_melden: e.beteiligte_melden,
-              erinnerung: e.erinnerung,
-              erinnerung_zeit: e.erinnerung_zeit,
-              erledigte_behalten_tage: parseInt(e.erledigte_behalten_tage, 10) || 90,
-              kontakte: e.kontakte,
-              erinnerungen_standard: ers.liste,
-              uhrzeit_ohne_termin: e.uhrzeit_ohne_termin || "08:00",
-              email_dienst: e.email_dienst || "",
-              ...(e.ansicht_bereich === "alle" ? { ansicht: ansichtSauber(e.ansicht_alle) } : {}),
-            },
-          });
-          if (!r.ok) {
-            el.disabled = false;
-            this._fehlerZeigen(r.fehler || "Speichern ging nicht.");
-            return;
-          }
-          const ansichtVorher = JSON.stringify(this._ansicht());
-          if (this._daten) this._daten.einstellungen = r.einstellungen;
-          if (e.ansicht_bereich === "geraet") this._ui.ansicht = ansichtSauber(e.ansicht_geraet);
-          else delete this._ui.ansicht;
-          this._uiSpeichern();
-          if (JSON.stringify(this._ansicht()) !== ansichtVorher) this._ansichtAnwenden();
-          this._dlgSchliessen();
-          this._zeichnen();
-          this._toast("Einstellungen gespeichert.");
-        } catch (err) {
-          el.disabled = false;
-          this._fehlerZeigen(`Fehler: ${(err && (err.message || err.code)) || err}`);
-        }
+      case "speichern":
+        // Der Knopf zeigt „Wird gespeichert …“; danach schließt sich der Dialog (Meldung unten) oder er wird rot
+        await this._spDlg.speichern(el, () => this._einstSpeichern(el, e));
         return;
-      }
       default:
         return;
     }
     this._dlgZeichnen();
+  }
+
+  // Einstellungen speichern – Ergebnis: true = gespeichert, false = nicht (der Grund steht im Dialog)
+  async _einstSpeichern(el, e) {
+    if (e.neuExtern && e.neuExtern.trim()) {
+      const n = e.neuExtern.trim().slice(0, 40);
+      if (!e.externe.some((x) => x.toLowerCase() === n.toLowerCase())) e.externe.push(n);
+    }
+    const ers = erBereinigt(e.erinnerungen_standard);
+    if (ers.fehler) return this._fehlerZeigen(ers.fehler);
+    el.disabled = true;
+    try {
+      const r = await this._dienst("einstellungen", {
+        einstellungen: {
+          kategorien: e.kategorien.filter((k) => String(k.name || "").trim()),
+          externe: e.externe,
+          benachrichtigung: e.benachrichtigung,
+          ersteller_melden: e.ersteller_melden,
+          zugewiesene_melden: e.zugewiesene_melden,
+          beteiligte_melden: e.beteiligte_melden,
+          erinnerung: e.erinnerung,
+          erinnerung_zeit: e.erinnerung_zeit,
+          erledigte_behalten_tage: parseInt(e.erledigte_behalten_tage, 10) || 90,
+          kontakte: e.kontakte,
+          erinnerungen_standard: ers.liste,
+          uhrzeit_ohne_termin: e.uhrzeit_ohne_termin || "08:00",
+          email_dienst: e.email_dienst || "",
+          ...(e.ansicht_bereich === "alle" ? { ansicht: ansichtSauber(e.ansicht_alle) } : {}),
+        },
+      });
+      if (!r.ok) {
+        el.disabled = false;
+        return this._fehlerZeigen(r.fehler || "Speichern ging nicht.");
+      }
+      const ansichtVorher = JSON.stringify(this._ansicht());
+      if (this._daten) this._daten.einstellungen = r.einstellungen;
+      if (e.ansicht_bereich === "geraet") this._ui.ansicht = ansichtSauber(e.ansicht_geraet);
+      else delete this._ui.ansicht;
+      this._uiSpeichern();
+      if (JSON.stringify(this._ansicht()) !== ansichtVorher) this._ansichtAnwenden();
+      this._dlgSchliessen();
+      this._zeichnen();
+      this._toast("Einstellungen gespeichert.");
+      return true;
+    } catch (err) {
+      el.disabled = false;
+      return this._fehlerZeigen(`Fehler: ${(err && (err.message || err.code)) || err}`);
+    }
   }
 }
 

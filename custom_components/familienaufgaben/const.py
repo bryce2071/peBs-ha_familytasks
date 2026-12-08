@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "familienaufgaben"
 NAME = "Familienaufgaben"
-VERSION = "1.10.2"
+VERSION = "1.11.0"
 
 # Daten: <config>/familienaufgaben/aufgaben.json (wie in der früheren Pyscript-Fassung)
 ORDNER = "familienaufgaben"
