@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.15.0";
+const FA_VERSION = "1.15.1";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -1856,6 +1856,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       "<b>Suche leeren</b>: Das ✕ rechts im Suchfeld leert die Suche, ohne dass die Tastatur aufgeht. Im Fenster „Neue Aufgabe“ haben Bezeichnung, Notiz und die anderen Textfelder ein ✕, solange du darin schreibst.",
       "Detailliert oder kompakt, Gruppen und Details auf- oder zuklappen. Status-Gruppen lassen sich nach Termin unterteilen: die nächsten 14 Tage Tag für Tag, danach nach Monat. Die Standardansicht stellst du in den Einstellungen ein – für alle Geräte oder nur dieses.",
       "<b>Benachrichtigen</b> je Aufgabe: beliebig viele Personen bekommen Bescheid, wenn sie erledigt oder begonnen wird, Termin oder Frist sich ändern, jemand sie übernimmt oder abgibt, Details sich ändern oder sie gelöscht wird.",
+      "<b>„Als Aufgabe“ in allen peBs-Karten:</b> Unter Einschätzungen und Einträgen stehen Kopieren, Teilen, Als Aufgabe und Claude fragen – in peBs Kontoauszüge (Hinweise, Steuern, Buchungen, Auszüge, Verträge, Tag #Finanzen), Strom &amp; Wasser (Hinweise, Vertrag, Prognose, Fristen mit „Bis Datum“, #Haus), Krankenkassenleistungen (#Gesundheit), Leasingrechner (Einschätzung, Prognosen, Angebote, Vertragsstände, #Auto), Kaufwünsche (Empfehlung, Preise, Angebote, #Einkaufen), Ordnerstruktur (#Ordnung), Fahrtenbuch (#Auto), Portainer-Updates (#NAS), Bestellliste (#Einkaufen), Diabetes-Auswertung, Diabetes-Live und Dexcom (#Gesundheit), Warmwasser (#Haus) und im peBs Assistent. „Als Aufgabe“ öffnet jeweils dieses Formular vorausgefüllt.",
       "<b>Links auf eine Aufgabe</b> – aus einer Benachrichtigung („Öffnen“) oder aus einer anderen Karte (z. B. „Als Aufgabe angelegt: …“ in Versicherungen oder in der Hausanalyse) – öffnen diese Seite, klappen die Aufgabe auf und heben sie kurz hervor.",
     ]);
   }
