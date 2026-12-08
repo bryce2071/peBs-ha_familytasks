@@ -7,7 +7,7 @@
  * Für andere Karten: customElements.get("familienaufgaben-karte").neueAufgabe(hass, vorlage) öffnet das Formular
  * „Neue Aufgabe“ vorausgefüllt über der aktuellen Seite (siehe dort).
  */
-const FA_VERSION = "1.12.0";
+const FA_VERSION = "1.12.1";
 
 const STATUS = [
   { id: "neu", name: "Neu", icon: "mdi:inbox-arrow-down", farbe: "#2b8be6" },
@@ -1581,7 +1581,7 @@ class FamilienaufgabenKarte extends HTMLElement {
       "Benachrichtigungen kommen über die Home-Assistant-App: Wer eine Aufgabe angelegt hat, erfährt Übernahme, Termin, Frist, Statuswechsel, Überspringen und Löschen; Vorgesehene bekommen neue Aufgaben mit dem Knopf „Übernehmen“; Eingeteilte erfahren, wenn jemand anderes Termin oder Frist ändert. Wer selbst ändert, bekommt nichts. Jeder Schalter ist in den Einstellungen einzeln abschaltbar.",
       "Erinnerungen vor dem Termin (ohne Termin vor der Frist) gehen per App, WhatsApp oder E-Mail; verpasste – etwa während eines Neustarts – werden bis 30 Minuten nachgeholt.",
       `Gelöschtes liegt im Papierkorb (Einstellungen) und lässt sich wiederherstellen; Erledigtes verschwindet nach ${esc(tage)} Tagen.`,
-      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen, Tag #Versicherungen bzw. #Haus) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach unter der Antwort einen Link, der hierher zur Aufgabe springt.",
+      "<b>Aufgaben aus anderen Karten:</b> In peBs Versicherungen &amp; Verträge und in peBs Hausanalyse Live legt „Als Aufgabe“ unter einer Antwort von Claude eine Aufgabe an – in Versicherungen auch unter jedem Befund, Prüfpunkt, jeder Steuer-Aufgabe, den Eckdaten eines Vertrags, unter jedem Dokument und jedem Eintrag im Tab „Wissen“. Dort öffnet sich dieses Formular „Neue Aufgabe“ vorausgefüllt (Titel, Notiz mit Frage, kompletter Antwort und Quellen bzw. mit den Angaben des Eintrags, Tag #Versicherungen bzw. #Haus) – den Rest ergänzt man und speichert. Die Karte, aus der sie kommt, zeigt danach „Als Aufgabe angelegt: …“ mit einem Link, der hierher zur Aufgabe springt (bei Befunden, Dokumenten und ähnlichen Einträgen nur auf dem Gerät, mit dem sie angelegt wurde).",
       "<b>Speichern</b> (Aufgabe, Termin, Einstellungen): Der Knopf blinkt „Wird gespeichert …“. Danach schließt sich der Dialog und unten steht kurz „Gespeichert.“ bzw. „Aufgabe angelegt.“ – klappt es nicht, bleibt der Dialog offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht im Dialog.",
       "<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach.",
     ]);
