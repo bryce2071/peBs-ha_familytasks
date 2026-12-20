@@ -203,3 +203,29 @@ test:
     email_dienst:
       selector:
         text:
+
+verbund_eintraege:
+
+verbund_status:
+  fields:
+    verweis:
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    status:
+      required: true
+      selector:
+        select:
+          options:
+            - "offen"
+            - "erledigt"
+            - "ignoriert"
+            - "spaeter"
+    von:
+      selector:
+        text:
+    von_name:
+      selector:
+        text:

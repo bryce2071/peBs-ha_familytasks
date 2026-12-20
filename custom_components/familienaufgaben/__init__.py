@@ -38,6 +38,7 @@ from .const import (
     STANDARD_LINK,
     STANDARD_TITEL,
     STATIC_URL,
+    VERBUND_ANTWORT,
 )
 from .kern import FamilienaufgabenKern
 
@@ -75,7 +76,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             name,
             _ausfuehren,
             schema=_DIENST_SCHEMA,
-            supports_response=SupportsResponse.ONLY if name in ("liste", "verweise") else SupportsResponse.OPTIONAL,
+            supports_response=SupportsResponse.ONLY if name in VERBUND_ANTWORT else SupportsResponse.OPTIONAL,
         )
     return True
 

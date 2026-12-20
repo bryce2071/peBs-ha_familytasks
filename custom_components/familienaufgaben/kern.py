@@ -36,6 +36,10 @@ from .const import (
     SIGNAL_AKTUALISIERT,
     UHR_SICHERUNG,
     UHR_TAGESWECHSEL,
+    VERBUND_EREIGNIS,
+    VERBUND_KARTE,
+    VERBUND_NAME,
+    VERBUND_ZENTRALE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -125,6 +129,8 @@ class FamilienaufgabenKern:
         self.daten["zaehler"] = int(self.daten.get("zaehler") or 0) + 1
         ok = await self.async_speichern()
         self.veroeffentlichen()
+        # peBs-Verbund: die Zentrale im peBs Assistenten holt die Aufgaben mit Verweis neu (ab 1.18.0)
+        self.hass.bus.async_fire(VERBUND_EREIGNIS, {"herkunft": DOMAIN})
         return ok
 
     # ------------------------------------------------------------------ Personen
@@ -430,11 +436,14 @@ class FamilienaufgabenKern:
             self.daten["aufgaben"].remove(nach)
         neu["folge_id"] = None
 
-    async def async_aktion_intern(self, aid: Any, aktion: str, params: dict, akteur: str) -> dict:
-        """Übernehmen, abgeben, planen, starten, erledigen, wieder öffnen, Status, überspringen."""
+    async def async_aktion_intern(self, aid: Any, aktion: str, params: dict, akteur: str,
+                                  verbund_von: dict | None = None) -> dict:
+        """Übernehmen, abgeben, planen, starten, erledigen, wieder öffnen, Status, überspringen. ``verbund_von``:
+        kommt aus der Zentrale (peBs-Verbund) – dann nicht zurückmelden und den Vermerk an der Aufgabe setzen."""
         alt = self._finde(str(aid or ""))
         if not alt:
             return {"ok": False, "fehler": "Diese Aufgabe gibt es nicht mehr."}
+        vorher = alt.get("status")
         jetzt = dt_util.now()
         neu, folge, meldungen, fehler = L._aktion_anwenden(
             alt, aktion, params, akteur, jetzt, self.personen_ids(), self.namen(), self.daten["einstellungen"]
@@ -443,11 +452,17 @@ class FamilienaufgabenKern:
             return {"ok": False, "fehler": fehler}
         if aktion == "wieder_oeffnen" and alt.get("folge_id"):
             self._folge_entfernen(alt, neu)
+        if verbund_von is not None:
+            neu["verbund"] = verbund_von if neu.get("status") == "erledigt" else None
+        elif (neu.get("status") == "erledigt") != (vorher == "erledigt"):
+            neu["verbund"] = None  # selbst geändert: der Vermerk aus der Zentrale gilt nicht mehr
         self._ersetzen(neu)
         if folge:
             self._ersetzen(folge)
         ok = await self.async_geaendert()
         erreicht = await self._async_senden(meldungen, akteur)
+        if verbund_von is None and (neu.get("status") == "erledigt") != (vorher == "erledigt"):
+            self.hass.async_create_task(self._verbund_melden(neu))
         aus: dict[str, Any] = {"ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht}
         if not ok:
             aus["warnung"] = WARNUNG_DATEI
@@ -559,6 +574,54 @@ class FamilienaufgabenKern:
             v["link"] = self.link_zu(v["id"])
         return {"ok": True, "verweise": aus, "unbekannt": unbekannt}
 
+    # ------------------------------------------------------------------ peBs-Verbund (ab 1.18.0)
+
+    async def _dienst_verbund_eintraege(self, _daten: dict, _context: Context | None) -> dict:
+        """Für die Zentrale im peBs Assistenten: Aufgaben mit Verweis auf einen Eintrag einer anderen peBs-Karte."""
+        return {"ok": True, "name": VERBUND_NAME, "karte": VERBUND_KARTE,
+                "eintraege": L.verbund_eintraege(self.daten["aufgaben"], self.link_zu)}
+
+    async def _dienst_verbund_status(self, daten: dict, _context: Context | None) -> dict:
+        """Aus der Zentrale: der Eintrag (verweis) bzw. die Aufgabe (id) wurde woanders erledigt, ignoriert oder wieder
+        geöffnet. Erledigt/ignoriert → offene Aufgaben dazu abhaken; offen → nur wieder öffnen, was die Zentrale
+        abgehakt hatte (selbst Erledigtes bleibt erledigt)."""
+        verweis = L._verweis(daten.get("verweis"))
+        aid = str(daten.get("id") or "")
+        status = str(daten.get("status") or "")
+        von = str(daten.get("von") or "")[:60]
+        von_name = str(daten.get("von_name") or von or "peBs-Verbund")[:60]
+        ziele = [a for a in self.daten["aufgaben"]
+                 if (verweis and a.get("verweis") == verweis) or (aid and a.get("id") == aid)]
+        n = 0
+        for a in ziele:
+            if status in ("erledigt", "ignoriert") and a.get("status") != "erledigt":
+                aktion = "erledigen"
+            elif status == "offen" and a.get("status") == "erledigt" and (a.get("verbund") or {}).get("status") in (
+                    "erledigt", "ignoriert"):
+                aktion = "wieder_oeffnen"
+            else:
+                continue
+            erg = await self.async_aktion_intern(a["id"], aktion, {}, von_name, verbund_von={
+                "von": von, "von_name": von_name, "status": status, "zeit": dt_util.now().isoformat(timespec="seconds")})
+            if erg.get("ok"):
+                n += 1
+        return {"ok": True, "geaendert": n}
+
+    async def _verbund_melden(self, a: dict) -> None:
+        """Eigene Änderung (erledigt bzw. wieder offen) einer Aufgabe mit Verweis an die Zentrale – die erledigt dann
+        den Eintrag, aus dem die Aufgabe entstanden ist, und dieselbe Sache in den anderen Integrationen."""
+        v = L._verweis(a.get("verweis"))
+        domain, dienst = VERBUND_ZENTRALE
+        if not v or not self.hass.services.has_service(domain, dienst):
+            return
+        try:
+            await self.hass.services.async_call(domain, dienst, {
+                "herkunft": DOMAIN, "id": a["id"], "status": "erledigt" if a.get("status") == "erledigt" else "offen",
+                "titel": str(a.get("titel") or "")[:200], "bezuege": ["eintrag:" + v, "aufgabe:" + a["id"]]},
+                blocking=True)
+        except Exception as exc:  # noqa: BLE001 – die Zentrale darf hier nichts kaputt machen
+            _LOGGER.debug("Familienaufgaben: Melden an den peBs Assistenten fehlgeschlagen: %s", exc)
+
     async def _dienst_speichern(self, daten: dict, context: Context | None) -> dict:
         aufgabe = daten.get("aufgabe")
         if isinstance(aufgabe, dict):
@@ -593,11 +656,16 @@ class FamilienaufgabenKern:
             return {"ok": False, "fehler": fehler}
         if alt and alt.get("status") == "erledigt" and neu["status"] != "erledigt" and alt.get("folge_id"):
             self._folge_entfernen(alt, neu)
+        geaendert = bool(alt) and (alt.get("status") == "erledigt") != (neu.get("status") == "erledigt")
+        if geaendert:
+            neu["verbund"] = None  # selbst geändert: der Vermerk aus der Zentrale gilt nicht mehr
         self._ersetzen(neu)
         if folge:
             self._ersetzen(folge)
         self._externe_merken(neu)
         ok = await self.async_geaendert()
+        if geaendert:
+            self.hass.async_create_task(self._verbund_melden(neu))
         erreicht = await self._async_senden(meldungen, wer)
         aus: dict[str, Any] = {
             "ok": True, "aufgabe": neu, "folge": folge, "benachrichtigt": erreicht, "link": self.link_zu(neu["id"]),

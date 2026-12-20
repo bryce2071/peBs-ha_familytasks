@@ -246,6 +246,36 @@
           "description": "notify service for e-mail; leave empty = configured service."
         }
       }
+    },
+    "verbund_eintraege": {
+      "name": "Network: tasks for the hub",
+      "description": "Tasks created from entries of other peBs cards (reference) – for the hub in peBs Assistent."
+    },
+    "verbund_status": {
+      "name": "Network: status from another integration",
+      "description": "The entry was done or reopened elsewhere – complete or reopen its tasks.",
+      "fields": {
+        "verweis": {
+          "name": "Reference",
+          "description": "Key of the entry the task was created from."
+        },
+        "id": {
+          "name": "Task",
+          "description": "ID of a task."
+        },
+        "status": {
+          "name": "Status",
+          "description": "offen, erledigt, ignoriert or spaeter."
+        },
+        "von": {
+          "name": "From",
+          "description": "Domain of the integration."
+        },
+        "von_name": {
+          "name": "From (name)",
+          "description": "Display name of that integration."
+        }
+      }
     }
   }
 }

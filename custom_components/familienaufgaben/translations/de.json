@@ -246,6 +246,36 @@
           "description": "notify-Dienst für E-Mail; leer lassen = eingestellter Dienst."
         }
       }
+    },
+    "verbund_eintraege": {
+      "name": "Verbund: Aufgaben für die Zentrale",
+      "description": "Aufgaben, die aus Einträgen anderer peBs-Karten entstanden sind (Verweis) – für die Zentrale im peBs Assistenten."
+    },
+    "verbund_status": {
+      "name": "Verbund: Stand aus anderer Integration",
+      "description": "Der Eintrag wurde woanders erledigt oder wieder geöffnet – Aufgaben dazu abhaken bzw. wieder öffnen.",
+      "fields": {
+        "verweis": {
+          "name": "Verweis",
+          "description": "Schlüssel des Eintrags, aus dem die Aufgabe entstand."
+        },
+        "id": {
+          "name": "Aufgabe",
+          "description": "Kennung einer Aufgabe."
+        },
+        "status": {
+          "name": "Stand",
+          "description": "offen, erledigt, ignoriert oder spaeter."
+        },
+        "von": {
+          "name": "Von",
+          "description": "Domain der Integration."
+        },
+        "von_name": {
+          "name": "Von (Name)",
+          "description": "Name dieser Integration für die Anzeige."
+        }
+      }
     }
   }
 }

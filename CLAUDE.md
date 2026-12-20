@@ -26,3 +26,14 @@
 - Von selbst rollt die Karte nur über `PebsPosition.zeigen(el)`: nur so weit, dass der Anfang zu sehen ist
   (`{ ganz: true }`: das ganze Element, wenn es passt) – kein `scrollIntoView` mit `block: "start"`/`"center"`, nie von
   selbst ganz nach oben. `{ oben: true }` nur für Sprünge aus einer anderen Karte (Link mit Parameter).
+
+## peBs-Verbund (ab 1.18.0)
+
+- Zentrale im peBs Assistenten (ab 1.69.0, Beschreibung dort in `docs/verbund.md`). Dienste hier: `verbund_eintraege`
+  (`logik.verbund_eintraege`: nur Aufgaben mit `verweis`, Bezüge „eintrag:<Verweis>“ und „aufgabe:<id>“, Link
+  `link_zu`), `verbund_status` (`verweis` oder `id`; erledigt/ignoriert → `async_aktion_intern` „erledigen“ mit
+  `verbund_von`, Vermerk `verbund` an der Aufgabe; offen → „wieder_oeffnen“ nur, wenn die Zentrale abgehakt hatte).
+  Eigene Wechsel erledigt ↔ offen einer Aufgabe mit Verweis (`async_aktion_intern`, `_dienst_speichern`) meldet
+  `_verbund_melden` an `pebs_assistent.verbund_status`; selbst geändert löscht den Vermerk `verbund`. Nach jeder Änderung
+  Ereignis `pebs_verbund_geaendert`. Karte: gemeinsamer Baustein `PebsVerbund` (gleich in allen peBs-Karten, nach
+  „Markieren und kopieren“) unter Aufgaben mit Verweis (`.a-verbund`), Fuß „Erledigt … in <von_name>“.

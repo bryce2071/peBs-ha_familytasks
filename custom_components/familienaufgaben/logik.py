@@ -720,6 +720,25 @@ def _verweis(w):
     return w if _VERWEIS.match(w) else None
 
 
+def verbund_eintraege(aufgaben, link_zu):
+    """peBs-Verbund (ab 1.18.0): Aufgaben mit Verweis (aus „Als Aufgabe“ einer anderen peBs-Karte) für die Zentrale im
+    peBs Assistenten – Bezug „eintrag:<Verweis>“ verbindet sie mit ihrem Eintrag, „aufgabe:<id>“ mit sich selbst."""
+    aus = []
+    for a in aufgaben:
+        v = _verweis(a.get("verweis"))
+        if not v or not a.get("id"):
+            continue
+        erledigt = a.get("status") == "erledigt"
+        aus.append({
+            "id": a["id"], "art": "aufgabe", "thema": "aufgabe", "titel": a.get("titel") or "",
+            "text": str(a.get("notiz") or "")[:300], "status": "erledigt" if erledigt else "offen",
+            "datum": a.get("geplant") or a.get("frist"), "zeit": a.get("erledigt_am") if erledigt else a.get("geaendert"),
+            "bezuege": ["eintrag:" + v, "aufgabe:" + a["id"]], "verbund": a.get("verbund") or None,
+            "link": {"pfad": link_zu(a["id"])},
+        })
+    return aus
+
+
 def verweise(aufgaben, gesucht=None):
     """Verweis → Aufgabe (id, titel, status) für andere peBs-Karten: „Als Aufgabe angelegt“ auf jedem Gerät.
     Gibt es zu einem Eintrag mehrere Aufgaben, zählt eine offene vor einer erledigten, sonst die neueste."""
